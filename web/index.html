@@ -6,10 +6,10 @@
 <title>Vase Mode Generator</title>
 <meta name="description" content="Design vases for 3D printing in vase mode (spiralize outer contour) and export a watertight STL, right in the browser. Profile presets and a draggable profile, polygon, star, flower and oval cross-sections, ridges, twist, spiral bands, organic wobble, random designs and an overhang check.">
 <style>
-/* VOICE: an old amber-phosphor terminal, sister of the green Spiral Ornament Maker. Amber on black, monospace, square edges.
-   PICTURE: the live vase, turning on the build plate, in the chosen filament colour.
+/* VOICE: an old green-phosphor terminal, same as the Spiral Ornament Maker. One colour: green on black, monospace, square edges.
+   PICTURE: the live vase, glowing green, turning on the build plate.
    LAYOUT: controls column left, stage right; stacked below 860px. */
-:root{color-scheme:dark;--bg:#000;--panel:#080500;--line:#4d3300;--ink:#ffb000;--mute:#c98a00;--acc:#ffb000;--dim:#1a1100;--glow:0 0 6px rgba(255,176,0,.45)}
+:root{color-scheme:dark;--bg:#000;--panel:#010801;--line:#0d4a1c;--ink:#39ff6a;--mute:#22b04a;--acc:#39ff6a;--dim:#03170a;--glow:0 0 6px rgba(57,255,106,.45)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono","Courier New",monospace;overflow-x:clip;text-shadow:var(--glow)}
 body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:9;background:repeating-linear-gradient(to bottom,rgba(0,0,0,0) 0 2px,rgba(0,0,0,.22) 2px 3px)}
@@ -45,7 +45,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:6px}
 .icons button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:0;text-shadow:inherit;cursor:pointer;display:grid;justify-items:center;gap:1px;padding:5px 2px 4px;font-size:11px}
 .icons svg{width:30px;height:30px;display:block}
-.icons path{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linejoin:round;filter:drop-shadow(0 0 2px rgba(255,176,0,.6))}
+.icons path{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linejoin:round;filter:drop-shadow(0 0 2px rgba(57,255,106,.6))}
 .icons button[aria-pressed=true] path{filter:none}
 .profwrap{display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px;align-items:start;margin-top:10px}
 #prof{width:120px;height:170px;border:1px solid var(--line);background:#000;touch-action:none;cursor:ew-resize;display:block}
@@ -57,23 +57,18 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .cap{position:absolute;left:14px;top:10px;font-size:13px;color:var(--mute);pointer-events:none}
 .legend{position:absolute;right:14px;top:10px;font-size:13px;color:var(--mute);pointer-events:none}
-.legend i{display:inline-block;width:10px;height:10px;background:#ff3030;margin-right:6px;vertical-align:-1px}
+.legend i{display:inline-block;width:10px;height:10px;background:#eaffef;box-shadow:var(--glow);margin-right:6px;vertical-align:-1px}
 .bar{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;padding:12px 0}
 .dl{background:var(--acc);color:#000;border-color:var(--acc);font-weight:700;padding:10px 18px;text-shadow:none;box-shadow:var(--glow)}
 .dl::before{content:"[ "}.dl::after{content:" ]"}
-.dl:hover{background:#ffc640}
 .rand{border-color:var(--acc)}
-.sw{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
-.sw button{width:24px;height:24px;border:1px solid var(--line);padding:0;cursor:pointer;border-radius:0}
-.sw button[aria-pressed=true]{outline:2px solid var(--acc);outline-offset:2px}
-.sw input{width:30px;height:26px;padding:0;border:1px solid var(--line);background:none;cursor:pointer}
 .stats{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums;line-height:1.7}
 .stats b{color:var(--ink);font-weight:400}
 .tips{color:var(--mute);font-size:14px;max-width:80ch;margin-top:10px}
 .tips li{margin:4px 0}.tips ul{list-style:none;padding-left:1em}.tips li::before{content:"- "}.tips summary{cursor:pointer;color:var(--ink)}
 </style>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=1.0.0" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=1.1.0" } }
 </script>
 </head>
 <body>
@@ -128,16 +123,15 @@ input[type=range]{width:100%;accent-color:var(--acc)}
   <div class="grp"><h2>Print check</h2>
     <div class="row"><span>Line width</span><input type="range" id="lw" min="0.3" max="1.2" step="0.05" value="0.6"><output id="lwO"></output></div>
     <div class="row"><span>Max overhang</span><input type="range" id="olim" min="30" max="70" step="1" value="45"><output id="olimO"></output></div>
-    <label class="chk"><input type="checkbox" id="showOver" checked> Show overhangs in red</label>
+    <label class="chk"><input type="checkbox" id="showOver" checked> Show overhangs in white</label>
   </div>
 </section>
 <section class="stagecol">
-  <div class="stage" id="stage"><canvas id="c3d"></canvas><span class="cap" id="cap">Preview · drag to orbit, scroll to zoom</span><span class="legend" id="legend"><i></i>overhang</span></div>
+  <div class="stage" id="stage"><canvas id="c3d"></canvas><span class="cap" id="cap">Preview · drag to orbit, scroll to zoom</span><span class="legend" id="legend"><i></i>overhang (white)</span></div>
   <div class="bar">
     <button class="btn rand" id="rand">Randomize</button>
     <button class="btn" id="back" disabled>Back</button>
     <button class="btn" id="spin" aria-pressed="true">Turntable</button>
-    <div class="sw" id="sw" aria-label="Filament colour"></div>
     <span style="flex:1"></span>
     <button class="btn" id="link">Copy link</button>
     <button class="btn dl" id="dl">Download STL</button>
@@ -149,7 +143,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
       <li>Slicer: Cura "Spiralize Outer Contour", PrusaSlicer "Spiral vase", Bambu/Orca "Spiral vase". The STL is a closed solid; the slicer removes the top and infill.</li>
       <li>Walls are one line thick, so a wider line makes a stronger vase: 0.6-0.8 mm with a 0.4 mm nozzle, 1.0-1.2 mm with a 0.6 mm nozzle. Set the same width under Print check for the weight estimate.</li>
       <li>Bottom: 3-5 solid layers. Layer height 0.2-0.3 mm. Slow down a little for tall, narrow vases.</li>
-      <li>Red areas lean outwards more than the max overhang; keep them small, or lower the twist, ridge depth or the change in width there.</li>
+      <li>White areas lean outwards more than the max overhang; keep them small, or lower the twist, ridge depth or the change in width there.</li>
       <li>Ridges much closer together than about 4 line widths blur together. Sharp inward corners get rounded by the nozzle.</li>
       <li>Watertight vases: use a wide line, slightly higher flow (around 105%) and a temperature at the top of the filament range.</li>
     </ul>
@@ -159,10 +153,10 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 
 <script type="module">
 import * as THREE from 'three';
-import { OrbitControls } from './vendor/OrbitControls.js?v=1.0.0';
-import { PRESETS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams } from './vase.js?v=1.0.0';
+import { OrbitControls } from './vendor/OrbitControls.js?v=1.1.0';
+import { PRESETS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams } from './vase.js?v=1.1.0';
 
-const APP_VERSION = '1.0.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
+const APP_VERSION = '1.1.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
 const $ = id => document.getElementById(id);
 $('ver').textContent = 'v' + APP_VERSION;
 
@@ -279,11 +273,11 @@ function profXY(i, v) {
   return [w / 2 + (v * (w / 2 - 14)), h - PAD - (h - 2 * PAD) * i / n];
 }
 function drawProfile() {
-  const w = pc.width, h = pc.height, ink = '#ffb000';
+  const w = pc.width, h = pc.height, ink = INK;
   pctx.clearRect(0, 0, w, h);
-  pctx.strokeStyle = '#4d3300'; pctx.lineWidth = 1; pctx.setLineDash([4, 4]);
+  pctx.strokeStyle = '#0d4a1c'; pctx.lineWidth = 1; pctx.setLineDash([4, 4]);
   pctx.beginPath(); pctx.moveTo(w / 2, 8); pctx.lineTo(w / 2, h - 8); pctx.stroke(); pctx.setLineDash([]);
-  pctx.strokeStyle = ink; pctx.lineWidth = 3; pctx.shadowColor = 'rgba(255,176,0,.6)'; pctx.shadowBlur = 6;
+  pctx.strokeStyle = ink; pctx.lineWidth = 3; pctx.shadowColor = 'rgba(57,255,106,.6)'; pctx.shadowBlur = 6;
   for (const side of [1, -1]) {
     pctx.beginPath();
     for (let k = 0; k <= 80; k++) {
@@ -330,44 +324,29 @@ const camera = new THREE.PerspectiveCamera(35, 1, 1, 5000);
 camera.up.set(0, 0, 1);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
-scene.add(new THREE.HemisphereLight(0xfff4e0, 0x201000, 1.4));
+scene.add(new THREE.HemisphereLight(0xffffff, 0x001a08, 1.4));
 const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(250, -300, 400); scene.add(key);
-const rim = new THREE.DirectionalLight(0xffc070, 1.2); rim.position.set(-300, 300, 200); scene.add(rim);
+const rim = new THREE.DirectionalLight(0xb0ffc4, 1.2); rim.position.set(-300, 300, 200); scene.add(rim);
 
 const plate = new THREE.Group(); scene.add(plate);
 function buildPlate(size) {
   plate.clear();
   const s = Math.ceil(size / 20) * 20 + 40;
-  const grid = new THREE.GridHelper(s, s / 10, 0x6b4800, 0x2a1c00);
+  const grid = new THREE.GridHelper(s, s / 10, 0x1a7a34, 0x0a3a16);
   grid.rotation.x = Math.PI / 2; grid.position.z = -0.3; plate.add(grid);
 }
 
 const turn = new THREE.Group(); scene.add(turn);
-// outside: filament colour with overhangs in red; inside and bottom: plain filament colour
+// outside: green with overhangs in white; inside and bottom: plain green
 const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.08, side: THREE.FrontSide, vertexColors: true });
-const plainMat = new THREE.MeshStandardMaterial({ color: 0xffb000, roughness: 0.42, metalness: 0.08, side: THREE.DoubleSide });
-const innerMat = new THREE.MeshStandardMaterial({ color: 0xffb000, roughness: 0.42, metalness: 0.08, side: THREE.BackSide });
+const plainMat = new THREE.MeshStandardMaterial({ color: 0x39ff6a, roughness: 0.42, metalness: 0.08, side: THREE.DoubleSide });
+const innerMat = new THREE.MeshStandardMaterial({ color: 0x39ff6a, roughness: 0.42, metalness: 0.08, side: THREE.BackSide });
 const sideMesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
 const innerMesh = new THREE.Mesh(sideMesh.geometry, innerMat);
 const botMesh = new THREE.Mesh(new THREE.BufferGeometry(), plainMat);
 turn.add(sideMesh, innerMesh, botMesh);
 
-const SWATCHES = ['#ffb000', '#f2efe6', '#2b2b2b', '#c9a24a', '#d8342c', '#1f8f8a', '#6a3fb5', '#7fd0ff', '#ff7aa8', '#5fbf3a'];
-let filament = '#ffb000';
-try { filament = localStorage.getItem('vmg-colour') || filament; } catch (e) {}
-function buildSwatches() {
-  $('sw').innerHTML = '';
-  for (const c of SWATCHES) {
-    const b = document.createElement('button'); b.style.background = c; b.title = c; b.setAttribute('aria-label', 'Filament ' + c);
-    b.setAttribute('aria-pressed', c === filament);
-    b.onclick = () => setColour(c);
-    $('sw').append(b);
-  }
-  const inp = document.createElement('input'); inp.type = 'color'; inp.value = filament; inp.title = 'Any colour';
-  inp.oninput = () => setColour(inp.value); $('sw').append(inp);
-}
-function setColour(c) { filament = c; try { localStorage.setItem('vmg-colour', c); } catch (e) {} buildSwatches(); colourise(); }
-buildSwatches();
+const INK = '#39ff6a';   // the one colour, as in the Spiral Ornament Maker
 
 let lastGrid = null;
 function rebuildMesh() {
@@ -389,7 +368,7 @@ function rebuildMesh() {
   colourise();
 }
 function colourise() {
-  const base = new THREE.Color(filament), red = new THREE.Color(0xff3030);
+  const base = new THREE.Color(INK), red = new THREE.Color(0xeaffef);
   plainMat.color.copy(base); innerMat.color.copy(base).multiplyScalar(0.8);
   const lim = Math.sin(+$('olim').value * Math.PI / 180), show = $('showOver').checked;
   const nrm = sideMesh.geometry.getAttribute('normal'), col = sideMesh.geometry.getAttribute('color');
@@ -440,7 +419,7 @@ function stats() {
     `narrowest radius <b>${a.minR.toFixed(1)} mm</b> · steepest overhang <b>${a.overhangMax.toFixed(0)}°</b> (${(a.overhangShare * 100).toFixed(1)}% over ${olim}°)<br>` +
     `≈ <b>${grams.toFixed(0)} g</b> PLA at ${lw.toFixed(2)} mm walls · STL <b>${(tris / 1000).toFixed(0)}k</b> triangles, ${(tris * 50 / 1e6).toFixed(1)} MB`;
   const w = [];
-  if (a.overhangShare > 0.02) w.push(`Steep overhangs (red) on ${(a.overhangShare * 100).toFixed(0)}% of the wall may sag or curl.`);
+  if (a.overhangShare > 0.02) w.push(`Steep overhangs (white) on ${(a.overhangShare * 100).toFixed(0)}% of the wall may sag or curl.`);
   if (P.ridges > 0 && P.ridgeDepth > 0) {
     const pitch = 2 * Math.PI * a.minR / P.ridges;
     if (pitch < 4 * lw) w.push(`Ridges are only ${pitch.toFixed(1)} mm apart at the narrowest point; they will blur at ${lw.toFixed(2)} mm walls.`);

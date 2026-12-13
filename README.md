@@ -1,6 +1,6 @@
 # Vase Mode Generator
 
-Design vases for 3D printing in vase mode (spiralize outer contour) and export a watertight STL, right in the browser. Sister app of the [Spiral Ornament Maker](https://pdaa.github.io/spiral-ornament-maker/).
+Design vases for 3D printing in vase mode (spiralize outer contour) and export a watertight STL, right in the browser. Same look as the [Spiral Ornament Maker](https://pdaa.github.io/spiral-ornament-maker/).
 
 ## Use it
 
@@ -16,7 +16,7 @@ Design vases for 3D printing in vase mode (spiralize outer contour) and export a
 6. **Bands**: horizontal rings, or helical grooves with spiral starts.
 7. **Wobble**: organic, seeded unevenness.
 8. **Randomize** makes a new design at the current size. **Back** goes back through the last 50 designs, and **Copy link** shares the exact design (all settings are in the URL).
-9. **Print check**: size, narrowest radius, steepest overhang, the share of the wall over your overhang limit (red in the preview), an estimated weight for your line width, and the STL size.
+9. **Print check**: size, narrowest radius, steepest overhang, the share of the wall over your overhang limit (white in the preview), an estimated weight for your line width, and the STL size.
 10. **Download STL**: a closed, outward-facing solid with a flat bottom and top. The slicer removes the top and infill in vase mode.
 
 ## How the geometry stays safe
