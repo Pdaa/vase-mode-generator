@@ -30,6 +30,7 @@ export const DEFAULTS = {
   twist: 90, twistMode: 'linear',
   bandAmp: 0, bands: 4, bandSpiral: 0,
   wobble: 0, seed: 1,
+  safe: 1, overhang: 45,      // safe mode: no part of the wall leans out more than `overhang` degrees
 };
 
 export const MIN_R = 2;           // mm, smallest radius anywhere
@@ -217,24 +218,32 @@ export function resolution(p, fine) {
   return { N, L };
 }
 
-/** Side surface grid: (L+1) rings of N points, ring j at z = j/L * height. */
+/** Side surface grid: (L+1) rings of N points, ring j at z = j/L * height.
+ *  Every ring is sampled along the same N rays from the axis; twist turns the shape, not the rays,
+ *  so the wall's triangles always stand straight up between two rings (no shearing on strong twist).
+ *  Safe mode, bottom to top: a point may stick out at most height-step × tan(overhang) beyond the
+ *  point below it on the same ray. A triangle between two rings then can't lean out more than that. */
 export function buildGrid(p, N, L) {
   const rf = radiusFn(p);
   const R = p.diameter / 2;
   const pos = new Float32Array((L + 1) * N * 3);
   const cosT = new Float64Array(N), sinT = new Float64Array(N);
-  let o = 0;
+  for (let i = 0; i < N; i++) { cosT[i] = Math.cos(TAU * i / N); sinT[i] = Math.sin(TAU * i / N); }
+  const step = p.safe ? Math.tan((Math.min(Math.max(p.overhang, 10), 80) - 0.5) * Math.PI / 180) * p.height / L : Infinity;
+  const prev = new Float64Array(N);
+  let trimmed = 0, o = 0;
   for (let j = 0; j <= L; j++) {
     const t = j / L, z = t * p.height;
     const tw = twistAt(p, t);
     const base = R * profileAt(p.profile, t);
-    for (let i = 0; i < N; i++) { const a = TAU * i / N + tw; cosT[i] = Math.cos(a); sinT[i] = Math.sin(a); }
     for (let i = 0; i < N; i++) {
-      const r = rf(t, TAU * i / N, base);
+      let r = rf(t, TAU * i / N - tw, base);
+      if (j > 0 && r > prev[i] + step) { trimmed = Math.max(trimmed, r - prev[i] - step); r = prev[i] + step; }
+      prev[i] = r;
       pos[o++] = r * cosT[i]; pos[o++] = r * sinT[i]; pos[o++] = z;
     }
   }
-  return { pos, N, L };
+  return { pos, N, L, trimmed };
 }
 
 /** Triangle indices of the side wall (outward facing), wrapping around. */
@@ -335,7 +344,7 @@ export function randomParams(keep, rnd = Math.random) {
   const names = Object.keys(PRESETS);
   const base = PRESETS[pick(names)];
   const profile = base.map(v => +Math.min(1, Math.max(0.25, v + between(-0.1, 0.1))).toFixed(3));
-  const p = { ...DEFAULTS, height: keep.height, diameter: keep.diameter, profile };
+  const p = { ...DEFAULTS, height: keep.height, diameter: keep.diameter, profile, safe: keep.safe ?? 1, overhang: keep.overhang ?? 45 };
   p.shape = pick(['circle', 'circle', 'polygon', 'polygon', 'star', 'flower', 'oval']);
   p.sides = between(3, 10, 1); p.points = between(4, 10, 1); p.starDepth = +between(0.12, 0.4).toFixed(2);
   p.petals = between(3, 10, 1); p.petalDepth = +between(0.1, 0.35).toFixed(2);

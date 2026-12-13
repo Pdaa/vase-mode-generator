@@ -16,12 +16,13 @@ Design vases for 3D printing in vase mode (spiralize outer contour) and export a
 6. **Bands**: horizontal rings, or helical grooves with spiral starts.
 7. **Wobble**: organic, seeded unevenness.
 8. **Randomize** makes a new design at the current size. **Back** goes back through the last 50 designs, and **Copy link** shares the exact design (all settings are in the URL).
-9. **Print check**: size, narrowest radius, steepest overhang, the share of the wall over your overhang limit (white in the preview), an estimated weight for your line width, and the STL size.
-10. **Download STL**: a closed, outward-facing solid with a flat bottom and top. The slicer removes the top and infill in vase mode.
+9. **Safe mode** (on by default): no part of the wall leans out more than the max overhang (25-70°, default 45°). Where the design wants more, the shape is trimmed layer by layer and the app shows by how much. Turn it off to see the design untrimmed, with steep areas in white.
+10. **Print check**: size, narrowest radius, steepest overhang, the share of the wall over your overhang limit (white in the preview), an estimated weight for your line width, and the STL size.
+11. **Download STL**: a closed, outward-facing solid with a flat bottom and top. The slicer removes the top and infill in vase mode.
 
 ## How the geometry stays safe
 
-Each layer's cross-section is a polar curve r(θ) around the axis. Each layer is star-shaped from the centre, so the wall can never cross itself. Every radius is at least 2 mm. `tests/test_mesh.mjs` builds every preset with every cross-section, plus 150 random and two extreme designs. It checks that each mesh is closed and consistently oriented, has positive volume, the right height and finite vertices, and that its STL stays under 60 MB.
+Each layer's cross-section is a polar curve r(θ) around the axis. Each layer is star-shaped from the centre, so the wall can never cross itself. Every radius is at least 2 mm. Every layer is sampled along the same rays from the axis (twist turns the shape, not the rays), so the triangles between layers stand straight up. In safe mode each point may stick out at most layer-step × tan(max overhang) beyond the point below it, so no triangle can lean out further. `tests/test_mesh.mjs` builds every preset with every cross-section, plus 150 random and three extreme designs. It checks that each mesh is closed and consistently oriented, with positive volume, the right height and finite vertices; that safe designs stay within the max overhang; and that the STL stays under 60 MB.
 
 ## Repository
 

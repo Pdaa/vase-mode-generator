@@ -65,7 +65,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .stats b{color:var(--ink);font-weight:400}
 </style>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=1.2.0" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=1.3.0" } }
 </script>
 </head>
 <body>
@@ -116,7 +116,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
   </div>
   <div class="grp"><h2>Print check</h2>
     <div class="row"><span>Line width</span><input type="range" id="lw" min="0.3" max="1.2" step="0.05" value="0.6"><output id="lwO"></output></div>
-    <div class="row"><span>Max overhang</span><input type="range" id="olim" min="30" max="70" step="1" value="45"><output id="olimO"></output></div>
+    <div class="row"><span>Max overhang</span><input type="range" data-k="overhang" min="25" max="70" step="1" data-u="°"><output></output></div>
     <label class="chk"><input type="checkbox" id="showOver" checked> Show overhangs in white</label>
   </div>
 </section>
@@ -125,6 +125,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
   <div class="bar">
     <button class="btn rand" id="rand">Randomize</button>
     <button class="btn" id="back" disabled>Back</button>
+    <button class="btn" id="safe" aria-pressed="true" title="Keeps every part of the wall within the max overhang">Safe mode</button>
     <button class="btn" id="spin" aria-pressed="true">Turntable</button>
     <span style="flex:1"></span>
     <button class="btn" id="link">Copy link</button>
@@ -137,10 +138,10 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 
 <script type="module">
 import * as THREE from 'three';
-import { OrbitControls } from './vendor/OrbitControls.js?v=1.2.0';
-import { PRESETS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams } from './vase.js?v=1.2.0';
+import { OrbitControls } from './vendor/OrbitControls.js?v=1.3.0';
+import { PRESETS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams } from './vase.js?v=1.3.0';
 
-const APP_VERSION = '1.2.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
+const APP_VERSION = '1.3.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
 const $ = id => document.getElementById(id);
 $('ver').textContent = 'v' + APP_VERSION;
 
@@ -230,13 +231,13 @@ for (const s of sliders) {
     changed(k === 'height' || k === 'diameter');
   });
 }
-for (const id of ['lw', 'olim']) $(id).addEventListener('input', () => changed());
+for (const id of ['lw']) $(id).addEventListener('input', () => changed());
 $('showOver').addEventListener('change', () => changed());
 
 function syncUI() {
   for (const s of sliders) { s.value = P[s.dataset.k]; s.nextElementSibling.textContent = fmt(s.dataset.k, P[s.dataset.k], s.dataset.u); }
   $('lwO').textContent = (+$('lw').value).toFixed(2) + ' mm';
-  $('olimO').textContent = $('olim').value + '°';
+  $('safe').setAttribute('aria-pressed', !!P.safe);
   for (const b of $('presets').children) b.setAttribute('aria-pressed', samePts(PRESETS[b.dataset.preset], P.profile));
   for (const b of $('shapes').children) {
     b.setAttribute('aria-pressed', b.dataset.shape === P.shape);
@@ -354,7 +355,7 @@ function rebuildMesh() {
 function colourise() {
   const base = new THREE.Color(INK), red = new THREE.Color(0xeaffef);
   plainMat.color.copy(base); innerMat.color.copy(base).multiplyScalar(0.8);
-  const lim = Math.sin(+$('olim').value * Math.PI / 180), show = $('showOver').checked;
+  const lim = Math.sin(P.overhang * Math.PI / 180), show = $('showOver').checked;
   const nrm = sideMesh.geometry.getAttribute('normal'), col = sideMesh.geometry.getAttribute('color');
   if (!nrm) return;
   for (let i = 0; i < col.count; i++) {
@@ -394,7 +395,7 @@ function loop(t) {
 
 /* ---------- stats ---------- */
 function stats() {
-  const lw = +$('lw').value, olim = +$('olim').value;
+  const lw = +$('lw').value, olim = P.overhang;
   const a = analyze(P, lastGrid, olim);
   const fine = resolution(P, true), tris = fine.N * fine.L * 2 + fine.N * 2;
   const grams = (a.sideArea * lw + a.bottomArea * 0.8) / 1000 * 1.24;
@@ -403,6 +404,7 @@ function stats() {
     `narrowest radius <b>${a.minR.toFixed(1)} mm</b> · steepest overhang <b>${a.overhangMax.toFixed(0)}°</b> (${(a.overhangShare * 100).toFixed(1)}% over ${olim}°)<br>` +
     `≈ <b>${grams.toFixed(0)} g</b> PLA at ${lw.toFixed(2)} mm walls · STL <b>${(tris / 1000).toFixed(0)}k</b> triangles, ${(tris * 50 / 1e6).toFixed(1)} MB`;
   const w = [];
+  if (P.safe && lastGrid.trimmed > 0.05) w.push(`Safe mode: trimmed the shape by up to ${lastGrid.trimmed.toFixed(1)} mm to keep overhangs within ${olim}°.`);
   if (a.overhangShare > 0.02) w.push(`Steep overhangs (white) on ${(a.overhangShare * 100).toFixed(0)}% of the wall may sag or curl.`);
   if (P.ridges > 0 && P.ridgeDepth > 0) {
     const pitch = 2 * Math.PI * a.minR / P.ridges;
@@ -429,10 +431,11 @@ function changed(fit = false) {
   });
 }
 
+$('safe').onclick = () => { P.safe = P.safe ? 0 : 1; changed(); };
 $('rand').onclick = () => {
   undo.push(structuredClone(P));
   if (undo.length > 50) undo.shift();
-  P = randomParams({ height: P.height, diameter: P.diameter });
+  P = randomParams({ height: P.height, diameter: P.diameter, safe: P.safe, overhang: P.overhang });
   changed();
 };
 $('back').onclick = () => { if (undo.length) { P = undo.pop(); changed(true); } };

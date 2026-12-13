@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.0 — 2026-12-13
+- Safe mode (on by default): the wall can never lean out more than the max overhang (25-70°, default 45°). Each layer may stick out at most layer-step × tan(overhang) beyond the layer below; where the design wants more, it is trimmed, and the app says by how much. Applies to the preview, the stats and the STL.
+- All layers are now sampled along the same rays from the axis and twist turns the shape, so strongly twisted designs no longer get sheared triangles.
+- Max overhang and safe mode are part of the design (and the share link).
+- Tests: every safe design is checked for overhang on the exported mesh.
+
 ## v1.2.0 — 2026-12-13
 - Removed the explanation texts (intro, preview caption, notes, tips) for more room; the profile editor is now full width.
 

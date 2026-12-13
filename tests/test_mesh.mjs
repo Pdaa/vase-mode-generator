@@ -53,6 +53,11 @@ function check(name, p) {
   const r = resolution(p, false);
   const a = analyze(p, buildGrid(p, r.N, r.L));
   if (!(a.minR >= 1.99) || !Number.isFinite(a.overhangMax)) return fail(name, `analysis ${JSON.stringify(a)}`);
+  // safe mode: no face of the exported wall leans out more than the limit
+  if (p.safe) {
+    const fa = analyze(p, { pos, N, L }, p.overhang);
+    if (fa.overhangMax > p.overhang + 0.05) return fail(name, `safe mode overhang ${fa.overhangMax.toFixed(2)}° > ${p.overhang}°`);
+  }
 }
 
 for (const [pre, profile] of Object.entries(PRESETS))
@@ -62,11 +67,12 @@ for (const [pre, profile] of Object.entries(PRESETS))
 const rnd = mulberry32(12345);
 const n = +(process.env.RANDOM || 150);
 for (let i = 0; i < n; i++) {
-  const keep = { height: 40 + Math.round(rnd() * 260), diameter: 30 + Math.round(rnd() * 220) };
+  const keep = { height: 40 + Math.round(rnd() * 260), diameter: 30 + Math.round(rnd() * 220), safe: i % 3 ? 1 : 0, overhang: 30 + Math.round(rnd() * 40) };
   check(`random#${i}`, randomParams(keep, rnd));
 }
 // extremes
 check('extreme', { ...DEFAULTS, height: 300, diameter: 250, shape: 'star', points: 12, starDepth: 0.6, ridges: 60, ridgeDepth: 8, twist: 720, twistMode: 'zigzag', bandAmp: 8, bands: 20, bandSpiral: 12, wobble: 1 });
+check('extreme safe 30°', { ...DEFAULTS, height: 300, diameter: 250, shape: 'star', points: 12, starDepth: 0.6, ridges: 60, ridgeDepth: 8, twist: 720, twistMode: 'zigzag', bandAmp: 8, bands: 20, bandSpiral: 12, wobble: 1, profile: PRESETS.chalice, overhang: 30 });
 check('tiny', { ...DEFAULTS, height: 20, diameter: 20, ridgeDepth: 8, bandAmp: 8, wobble: 1 });
 
 // the version number agrees everywhere
