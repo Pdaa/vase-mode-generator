@@ -32,7 +32,8 @@ function check(name, p) {
   // every directed edge exactly once, and its reverse exactly once => closed, consistently oriented 2-manifold
   const V = pos.length / 3;
   for (let f = 0; f < idx.length; f++) if (idx[f] >= V) return fail(name, 'index out of range');
-  if (!topoChecked.has(N + 'x' + L) && topoChecked.size < 25) { topoChecked.add(N + 'x' + L); const e = edgeCheck(idx, V); if (e) return fail(name, e); }
+  // Voronoi meshes differ per design, so they are always checked
+  if (p.voronoi || (!topoChecked.has(N + 'x' + L) && topoChecked.size < 25)) { topoChecked.add(N + 'x' + L); const e = edgeCheck(idx, V); if (e) return fail(name, e); }
   // signed volume must be positive (normals point out) and below the bounding cylinder
   let vol = 0;
   for (let f = 0; f < idx.length; f += 3) {
@@ -118,10 +119,32 @@ for (const [name, extra] of [['circle', {}], ['star+ridges', { shape: 'star', po
     if (profileHeights(PRESETS.round, bad).join() !== UNIFORM_T.join()) fail('profile heights', `accepted ${bad}`);
 }
 
+// Voronoi: closed meshes from sharp to organic, honeycomb to random, with and without safe mode; in safe mode
+// hole ceilings are arches, so almost no surface faces down steeper than the limit
+for (const [name, v] of [['sharp', { vOrganic: 0 }], ['organic', { vOrganic: 1 }], ['most organic', { vOrganic: 1.5, vStrut: 6 }],
+                         ['honeycomb', { vJitter: 0, vCells: 12 }], ['tall cells', { vStretch: 3, vCells: 5 }], ['thin struts', { vStrut: 1, vCells: 20 }],
+                         ['bowl', { mode: 'bowl', height: 70, diameter: 180, profile: BOWL_PRESETS.open, wall: 3 }], ['twisted star', { shape: 'star', twist: 180, ridges: 0 }]])
+  for (const safe of [0, 1]) {
+    const p = { ...DEFAULTS, ridges: 0, ...v, voronoi: 1, safe };
+    check(`voronoi ${name} safe${safe}`, p);
+    if (safe) {
+      const { pos, idx } = buildSolid(p, true);
+      let area = 0, over = 0; const lim = Math.sin((p.overhang + 10) * Math.PI / 180);
+      for (let f = 0; f < idx.length; f += 3) {
+        const a = idx[f] * 3, b = idx[f + 1] * 3, c = idx[f + 2] * 3;
+        if (pos[a + 2] < 0.01 && pos[b + 2] < 0.01 && pos[c + 2] < 0.01) continue;
+        const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2], vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz);
+        if (!l) continue; area += l / 2; if (-nz / l > lim) over += l / 2;
+      }
+      if (over / area > 0.015) fail(`voronoi ${name} safe`, `${(over / area * 100).toFixed(2)}% of the surface faces down steeper than ${p.overhang + 10}°`);
+    }
+  }
+
 const rnd = mulberry32(12345);
 const n = +(process.env.RANDOM || 150);
 for (let i = 0; i < n; i++) {
-  const keep = { wall: i % 7 === 3 ? [0.8, 1.6, 3, 5][i % 4] : 0, mode: i % 4 ? 'vase' : 'bowl', height: 40 + Math.round(rnd() * 260), diameter: 30 + Math.round(rnd() * 220), safe: i % 3 ? 1 : 0, overhang: 30 + Math.round(rnd() * 40), lineWidth: [0.4, 0.5, 0.6, 0.8, 1.0][i % 5], layerHeight: [0.12, 0.2, 0.28, 0.32][i % 4] };
+  const keep = { voronoi: i % 11 === 5 ? 1 : 0, wall: i % 7 === 3 ? [0.8, 1.6, 3, 5][i % 4] : 0, mode: i % 4 ? 'vase' : 'bowl', height: 40 + Math.round(rnd() * 260), diameter: 30 + Math.round(rnd() * 220), safe: i % 3 ? 1 : 0, overhang: 30 + Math.round(rnd() * 40), lineWidth: [0.4, 0.5, 0.6, 0.8, 1.0][i % 5], layerHeight: [0.12, 0.2, 0.28, 0.32][i % 4] };
   check(`random#${i}`, randomParams(keep, rnd));
 }
 // extremes

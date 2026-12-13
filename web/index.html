@@ -76,7 +76,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 #infoWarn{color:var(--ink);font-weight:700}
 </style>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=1.11.0" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=1.12.0" } }
 </script>
 </head>
 <body>
@@ -146,6 +146,16 @@ input[type=range]{width:100%;accent-color:var(--acc)}
     <div class="row" data-pat><span id="patDepthL">Depth</span><input type="range" data-k="patternDepth" min="-20" max="20" step="0.1" data-u="mm"><output></output></div>
     <div class="row" data-pat><span>Cell height</span><input type="range" data-k="patternStretch" min="0.4" max="2.5" step="0.05" data-u="%"><output></output></div>
   </div>
+  <div class="grp"><h2>Voronoi</h2>
+    <div class="seg" id="voronoi"></div>
+    <div class="row" data-vor><span>Cells around</span><input type="range" data-k="vCells" min="3" max="30" step="1"><output></output></div>
+    <div class="row" data-vor><span>Cell height</span><input type="range" data-k="vStretch" min="0.5" max="3" step="0.05" data-u="%"><output></output></div>
+    <div class="row" data-vor><span>Strut</span><input type="range" data-k="vStrut" min="1" max="12" step="0.1" data-u="mm"><output></output></div>
+    <div class="row" data-vor><span>Organic</span><input type="range" data-k="vOrganic" min="0" max="1.5" step="0.01" data-u="%" title="0%: sharp cells. Higher: rounded holes, webbed struts"><output></output></div>
+    <div class="row" data-vor><span>Random</span><input type="range" data-k="vJitter" min="0" max="1" step="0.01" data-u="%" title="0%: honeycomb. 100%: irregular"><output></output></div>
+    <div class="row" data-vor><span>Seed</span><input type="range" data-k="vSeed" min="1" max="999" step="1"><output></output></div>
+    <div class="row" data-vor><span>Solid rim</span><input type="range" data-k="vRim" min="2" max="40" step="1" data-u="mm"><output></output></div>
+  </div>
   <div class="grp"><h2>Twist</h2>
     <div class="seg" id="twistMode"></div>
     <div class="row"><span>Twist</span><input type="range" data-k="twist" min="-720" max="720" step="5" data-u="°"><output></output></div>
@@ -164,10 +174,10 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 
 <script type="module">
 import * as THREE from 'three';
-import { OrbitControls } from './vendor/OrbitControls.js?v=1.11.0';
-import { UNIFORM_T, MIN_T_GAP, profileHeights, PRESETS, MODES, PATTERNS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams, innerGrid, floorOf } from './vase.js?v=1.11.0';
+import { OrbitControls } from './vendor/OrbitControls.js?v=1.12.0';
+import { UNIFORM_T, MIN_T_GAP, profileHeights, PRESETS, MODES, PATTERNS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams, innerGrid, floorOf, wallOf, buildVoronoi, VORONOI_MIN_WALL } from './vase.js?v=1.12.0';
 
-const APP_VERSION = '1.11.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
+const APP_VERSION = '1.12.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
 const $ = id => document.getElementById(id);
 $('ver').textContent = 'v' + APP_VERSION;
 
@@ -236,6 +246,12 @@ function buildButtons() {
     };
     $('mode').append(b);
   }
+  $('voronoi').innerHTML = '';
+  for (const [v, label] of [[0, 'off'], [1, 'on']]) {
+    const b = document.createElement('button'); b.textContent = label; b.dataset.v = v;
+    b.onclick = () => { P.voronoi = v; changed(); };
+    $('voronoi').append(b);
+  }
   $('patterns').innerHTML = '';
   for (const n of PATTERNS) {
     const b = document.createElement('button');
@@ -295,12 +311,15 @@ function syncUI() {
   for (const b of $('mode').children) b.setAttribute('aria-pressed', b.dataset.v === P.mode);
   for (const b of $('patterns').children) b.setAttribute('aria-pressed', b.dataset.v === P.pattern);
   for (const r of document.querySelectorAll('[data-pat]')) r.classList.toggle('hide', P.pattern === 'none');
+  for (const b of $('voronoi').children) b.setAttribute('aria-pressed', +b.dataset.v === +P.voronoi);
+  for (const r of document.querySelectorAll('[data-vor]')) r.classList.toggle('hide', !P.voronoi);
+  { const ws = document.querySelector('input[data-k=wall]'); ws.nextElementSibling.textContent = P.wall > 0 ? P.wall.toFixed(1) + ' mm' : P.voronoi ? VORONOI_MIN_WALL + ' mm' : 'single'; }
   const lp = P.pattern === 'lowpoly', ds = document.querySelector('input[data-k=patternDepth]');
   $('patDepthL').textContent = lp ? 'Roughness' : 'Depth';
   ds.min = lp ? 0 : -20; ds.value = P.patternDepth;
   ds.nextElementSibling.textContent = (lp || P.patternDepth <= 0 ? '' : '+') + P.patternDepth.toFixed(1) + ' mm';
   ds.title = lp ? 'Random unevenness of the facet corners' : 'Positive: pyramids stick out. Negative: sunk in.';
-  const flat = P.pattern !== 'none';   // flat facets show crisp edges
+  const flat = P.pattern !== 'none' || !!P.voronoi;   // flat facets show crisp edges
   if (mat.flatShading !== flat) for (const m of [mat, plainMat, innerMat]) { m.flatShading = flat; m.needsUpdate = true; }
   for (const b of $('shapes').children) {
     b.setAttribute('aria-pressed', b.dataset.shape === P.shape);
@@ -400,7 +419,9 @@ const sideMesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
 const innerMesh = new THREE.Mesh(sideMesh.geometry, innerMat);
 const botMesh = new THREE.Mesh(new THREE.BufferGeometry(), plainMat);
 const shellMesh = new THREE.Mesh(new THREE.BufferGeometry(), plainMat);   // thick wall: inner wall, inner floor, rim
-turn.add(sideMesh, innerMesh, botMesh, shellMesh);
+const voroMesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);          // Voronoi: the whole closed vase with holes
+turn.add(sideMesh, innerMesh, botMesh, shellMesh, voroMesh);
+let lastVoro = null;
 
 const INK = '#39ff6a';   // the one colour, as in the Spiral Ornament Maker
 
@@ -424,7 +445,16 @@ function rebuildMesh() {
   // thick wall: the inner wall from the floor up, its floor and the flat rim on top
   shellMesh.geometry.dispose(); shellMesh.geometry = new THREE.BufferGeometry();
   innerMesh.visible = !(P.wall > 0); shellMesh.visible = P.wall > 0; lastShell = null;
-  if (P.wall > 0) {
+  voroMesh.geometry.dispose(); voroMesh.geometry = new THREE.BufferGeometry(); lastVoro = null;
+  sideMesh.visible = botMesh.visible = !P.voronoi; voroMesh.visible = !!P.voronoi;
+  if (P.voronoi) {
+    innerMesh.visible = shellMesh.visible = false;
+    const v = buildVoronoi(P, g); lastVoro = v; lastShell = innerGrid(P, g);
+    const vg = new THREE.BufferGeometry();
+    vg.setAttribute('position', new THREE.BufferAttribute(v.pos, 3)); vg.setIndex(new THREE.BufferAttribute(v.idx, 1)); vg.computeVertexNormals();
+    vg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(v.pos.length), 3));
+    voroMesh.geometry = vg;
+  } else if (P.wall > 0) {
     const ig = innerGrid(P, g); lastShell = ig;
     const I = ig.rows * N, sp = new Float32Array((I + N * 2 + 1) * 3);
     sp.set(ig.inner); sp.set(g.pos.subarray(L * N * 3, (L + 1) * N * 3), I * 3);
@@ -445,13 +475,15 @@ function colourise() {
   const base = new THREE.Color(INK), red = new THREE.Color(0xeaffef);
   plainMat.color.copy(base); innerMat.color.copy(base).multiplyScalar(0.8);
   const lim = Math.sin(P.overhang * Math.PI / 180), show = $('showOver').checked;
-  const nrm = sideMesh.geometry.getAttribute('normal'), col = sideMesh.geometry.getAttribute('color');
-  if (!nrm) return;
-  for (let i = 0; i < col.count; i++) {
-    const c = show && -nrm.getZ(i) > lim ? red : base;
-    col.setXYZ(i, c.r, c.g, c.b);
+  for (const m of [sideMesh, voroMesh]) {
+    const nrm = m.geometry.getAttribute('normal'), col = m.geometry.getAttribute('color');
+    if (!nrm || !col) continue;
+    for (let i = 0; i < col.count; i++) {
+      const c = show && -nrm.getZ(i) > lim ? red : base;
+      col.setXYZ(i, c.r, c.g, c.b);
+    }
+    col.needsUpdate = true;
   }
-  col.needsUpdate = true;
 }
 
 function fitView() {
@@ -486,15 +518,17 @@ function loop(t) {
 function stats() {
   const lw = P.lineWidth, olim = P.overhang;
   const a = analyze(P, lastGrid, olim);
-  const fine = resolution(P, true), tris = P.wall > 0 ? fine.N * fine.L * 4 + fine.N * 4 : fine.N * fine.L * 2 + fine.N * 2;
-  const grams = (P.wall > 0 ? a.sideArea * P.wall + a.bottomArea * floorOf(P) : a.sideArea * lw + a.bottomArea * 0.8) / 1000 * 1.24;
+  const fine = resolution(P, true), W = wallOf(P), prevRes = resolution(P, false);
+  const tris = lastVoro ? Math.round(lastVoro.idx.length / 3 * (fine.N * fine.L) / (prevRes.N * prevRes.L)) : W > 0 ? fine.N * fine.L * 4 + fine.N * 4 : fine.N * fine.L * 2 + fine.N * 2;
+  const grams = (W > 0 ? a.sideArea * W * (lastVoro ? 1 - lastVoro.open : 1) + a.bottomArea * floorOf(P) : a.sideArea * lw + a.bottomArea * 0.8) / 1000 * 1.24;
   $('stats').innerHTML =
     `size <b>${a.width.toFixed(0)} × ${a.depth.toFixed(0)} × ${a.height.toFixed(0)} mm</b> · ` +
     `narrowest radius <b>${a.minR.toFixed(1)} mm</b> · steepest overhang <b>${a.overhangMax.toFixed(0)}°</b> (${(a.overhangShare * 100).toFixed(1)}% over ${olim}°)<br>` +
     `largest layer shift <b>${a.layerShift.toFixed(2)} mm</b> (${(a.layerShift / lw * 100).toFixed(0)}% of the line) · ` +
-    `≈ <b>${grams.toFixed(0)} g</b> PLA · ${P.wall > 0 ? `print normally: <b>${Math.max(2, Math.round(P.wall / lw))} walls</b> of ${lw.toFixed(2)} mm, ${floorOf(P).toFixed(1)} mm floor, no infill` : `print in <b>vase mode</b>, ${lw.toFixed(2)} mm line`} · STL <b>${(tris / 1000).toFixed(0)}k</b> triangles, ${(tris * 50 / 1e6).toFixed(1)} MB`;
+    (lastVoro ? `voronoi: <b>${(lastVoro.open * 100).toFixed(0)}% open</b> · ` : '') +
+    `≈ <b>${grams.toFixed(0)} g</b> PLA · ${W > 0 ? `print normally: <b>${Math.max(2, Math.round(W / lw))} walls</b> of ${lw.toFixed(2)} mm, ${floorOf(P).toFixed(1)} mm floor, no infill` : `print in <b>vase mode</b>, ${lw.toFixed(2)} mm line`} · STL <b>${(tris / 1000).toFixed(0)}k</b> triangles, ${(tris * 50 / 1e6).toFixed(1)} MB`;
   const w = [];
-  if (lastShell && lastShell.collapsed > 0.001) w.push(`The ${P.wall.toFixed(1)} mm wall is thicker than the vase is narrow in places; it is solid there.`);
+  if (lastShell && lastShell.collapsed > 0.001) w.push(`The ${W.toFixed(1)} mm wall is thicker than the vase is narrow in places; it is solid there.`);
   if (P.safe && lastGrid.trimmed > 0.05) w.push(`Safe mode: trimmed the shape by up to ${lastGrid.trimmed.toFixed(1)} mm so it leans out at most ${Math.min(olim, maxLean(P)).toFixed(0)}°.`);
   if (P.safe && lastGrid.filled > 0.05) w.push(`Safe mode: filled in steep inward steps by up to ${lastGrid.filled.toFixed(1)} mm so every layer rests on the one below.`);
   if (!P.safe && a.layerShift > MAX_SHIFT * lw * 1.01) w.push(`Gaps likely: a layer shifts ${a.layerShift.toFixed(2)} mm sideways, more than half the ${lw.toFixed(2)} mm line. Turn on safe mode.`);
@@ -529,7 +563,7 @@ $('safe').onclick = () => { P.safe = P.safe ? 0 : 1; changed(); };
 $('rand').onclick = () => {
   undo.push(structuredClone(P));
   if (undo.length > 50) undo.shift();
-  P = randomParams({ wall: P.wall, mode: P.mode, height: P.height, diameter: P.diameter, safe: P.safe, overhang: P.overhang, lineWidth: P.lineWidth, layerHeight: P.layerHeight });
+  P = randomParams({ voronoi: P.voronoi, wall: P.wall, mode: P.mode, height: P.height, diameter: P.diameter, safe: P.safe, overhang: P.overhang, lineWidth: P.lineWidth, layerHeight: P.layerHeight });
   changed();
 };
 $('back').onclick = () => { if (undo.length) { P = undo.pop(); changed(true); } };
@@ -542,7 +576,7 @@ $('dl').onclick = () => {
   $('dl').textContent = 'Building…';
   setTimeout(() => {
     const s = buildSolid(P, true);
-    const name = `${P.mode}_${P.shape}_${P.height}x${P.diameter}mm_${P.wall > 0 ? P.wall.toFixed(1) + 'mm-wall' : 'single-wall'}`;
+    const name = `${P.mode}_${P.voronoi ? 'voronoi' : P.shape}_${P.height}x${P.diameter}mm_${wallOf(P) > 0 ? wallOf(P).toFixed(1) + 'mm-wall' : 'single-wall'}`;
     const blob = new Blob([toSTL(s.pos, s.idx, name)], { type: 'model/stl' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = name + '.stl';

@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.12.0 — 2026-12-13
+- Voronoi: cuts a Voronoi pattern of holes through the wall, in vase and bowl mode. Settings: cells around, cell height, strut width, organic (sharp cells to rounded holes with webbed struts), random (honeycomb to irregular), seed, and a solid rim at the foot and top. Needs a thick wall (a single wall becomes 1.6 mm) and is printed normally.
+- In safe mode the tops of the holes become pointed arches, so no hole ceiling is flatter than the max overhang.
+- The info line shows how much of the wall is open.
+- Tests: Voronoi meshes are closed (sharp to organic, honeycomb, tall cells, thin struts, bowl, twisted star, with and without safe mode), and in safe mode at most 1.5% of the surface faces down more than 10° past the limit.
+
 ## v1.11.0 — 2026-12-13
 - The stats and warnings sit behind a closed "info" line under the buttons; click it to open. The line shows how many warnings there are. The preview is taller.
 

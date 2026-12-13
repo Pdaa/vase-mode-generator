@@ -53,10 +53,15 @@ export const DEFAULTS = {
   safe: 1, overhang: 45,      // safe mode: no part of the wall leans out more than `overhang` degrees,
   lineWidth: 0.6, layerHeight: 0.2,  // and no layer shifts sideways more than half a line width from the one below
   wall: 0,                    // 0: single wall (vase mode). 0.8-5 mm: hollow shell with this wall and a solid floor, printed normally
+  // Voronoi: holes cut through a thick wall (never vase mode)
+  voronoi: 0, vCells: 9, vStretch: 1.4, vStrut: 3, vOrganic: 0.6, vJitter: 0.85, vSeed: 1, vRim: 8,
 };
+export const VORONOI_MIN_WALL = 1.6;
+/** The wall a design really has: Voronoi needs a thick wall, so a single wall becomes 1.6 mm there. */
+export function wallOf(p) { return p.wall > 0 ? p.wall : (p.voronoi ? VORONOI_MIN_WALL : 0); }
 export const MIN_INNER = 0.3;   // mm, the inner wall never comes closer to the axis than this
 /** Floor thickness of a hollow shell. */
-export function floorOf(p) { return Math.min(Math.max(p.wall, 1.2), p.height / 3); }
+export function floorOf(p) { return Math.min(Math.max(wallOf(p), 1.2), p.height / 3); }
 export const MAX_SHIFT = 0.5;   // share of the line width a layer may shift sideways and still sit on the one below
 /** Steepest lean from vertical (degrees, either way) at which consecutive layers still overlap. */
 export function maxLean(p) { return Math.atan(MAX_SHIFT * p.lineWidth / p.layerHeight) * 180 / Math.PI; }
@@ -321,7 +326,8 @@ export function resolution(p, fine) {
     patRows = p.height / (Math.PI * p.diameter * avg / p.patternCount * p.patternStretch);
   }
   const perFeature = fine ? 28 : 14;
-  const shell = p.wall > 0;   // a shell has two walls: keep the STL size in check
+  const shell = wallOf(p) > 0;   // a shell has two walls: keep the STL size in check
+  if (p.voronoi) around = Math.max(around, p.vCells * 8);
   const N = Math.min(fine ? (shell ? 640 : 1024) : 512, Math.max(fine ? 360 : 180, Math.ceil(around * perFeature / 4) * 4));
   // up: twist moves features sideways, bands add vertical waves
   const twistTurns = Math.abs(p.twist) / 360 * (p.twistMode === 'zigzag' ? 4 : 1) + Math.abs(p.ridgeTwist) / 360;
@@ -384,7 +390,8 @@ export function sideIndex(N, L) {
 export function buildSolid(p, fine = true) {
   const { N, L } = resolution(p, fine);
   const g = buildGrid(p, N, L);
-  if (p.wall > 0) return buildShell(p, g);
+  if (p.voronoi) return buildVoronoi(p, g);
+  if (wallOf(p) > 0) return buildShell(p, g);
   const G = (L + 1) * N;
   const pos = new Float32Array((G + 2) * 3);
   pos.set(g.pos);
@@ -458,7 +465,7 @@ export function innerGrid(p, g) {
   for (let j = j0; j <= L; j++) {
     const base = j * N * 3;
     for (let i = 0; i < N; i++) R[i] = Math.hypot(pos[base + i * 3], pos[base + i * 3 + 1]);
-    const r = erodeRing(R, N, p.wall);
+    const r = erodeRing(R, N, wallOf(p));
     const o = (j - j0) * N * 3, z = pos[base + 2];
     for (let i = 0; i < N; i++) {
       if (r[i] <= MIN_INNER + 1e-9) collapsed++;
@@ -493,6 +500,222 @@ export function buildShell(p, g) {
     idx[o++] = oTop + i; idx[o++] = iTop + i1; idx[o++] = iTop + i;
   }
   return { pos, idx, N, L };
+}
+
+/* ---------- Voronoi: holes cut through a thick wall ---------- */
+
+/** Solid/hole field on the wall from the floor up, one value per grid point (mm): > 0 solid, < 0 hole.
+ *  Cells: `vCells` around, `vStretch` × as tall, seeds jittered by `vJitter` (0: honeycomb). The distance to
+ *  the cell edge is measured in mm at the wall's own radius; struts are `vStrut` wide. `vOrganic` softens
+ *  the edge distance (soft minimum), which rounds the holes and webs the struts. A band of `vRim` mm above
+ *  the floor and below the top stays solid. Safe mode turns hole ceilings into pointed arches. */
+export function voronoiField(p, g, j0) {
+  const { pos, N, L } = g;
+  const n = Math.max(3, Math.round(p.vCells));
+  const rows = L - j0 + 1, f = new Float32Array(rows * N);
+  const avg = p.profile.reduce((a, b) => a + b, 0) / p.profile.length;
+  const Rref = p.diameter / 2 * avg;
+  const cellA = TAU / n;                                  // cell width as an angle
+  const cellH = TAU * Rref / n * p.vStretch * 0.866;      // cell height in mm
+  const rowsOfCells = Math.ceil(p.height / cellH) + 3;
+  const rnd = mulberry32(p.vSeed * 104729 + 7);
+  const jit = Math.min(Math.max(p.vJitter, 0), 1);
+  const seeds = [];                                       // [cell row][cell col] -> [angle, z]
+  for (let b = -1; b < rowsOfCells; b++) {
+    const row = [];
+    for (let a = 0; a < n; a++) {
+      const ja = (rnd() - 0.5) * jit * 0.9, jb = (rnd() - 0.5) * jit * 0.9;
+      row.push([(a + 0.5 + ((b & 1) ? 0.5 : 0) + ja) * cellA, (b + 0.5 + jb) * cellH]);
+    }
+    seeds.push(row);
+  }
+  const w = p.vStrut / 2, floorZ = j0 * p.height / L;
+  const k = Math.max(p.vOrganic, 0) * Math.min(cellA * Rref, cellH) * 0.07;
+  const ds = [], cand = [];
+  for (let j = j0; j <= L; j++) {
+    const z = j * p.height / L, o = (j - j0) * N;
+    if (z <= floorZ + p.vRim || z >= p.height - p.vRim) { for (let i = 0; i < N; i++) f[o + i] = w; continue; }
+    let rAvg = 0;
+    for (let i = 0; i < N; i++) rAvg += Math.hypot(pos[(j * N + i) * 3], pos[(j * N + i) * 3 + 1]);
+    rAvg /= N;
+    const b0 = Math.floor(z / cellH) + 1;              // seed row index (+1 for the row at -1)
+    for (let i = 0; i < N; i++) {
+      const th = TAU * i / N, a0 = Math.floor(th / cellA);
+      cand.length = 0;
+      for (let bb = b0 - 2; bb <= b0 + 2; bb++) {
+        if (bb < 0 || bb >= seeds.length) continue;
+        for (let aa = a0 - 2; aa <= a0 + 2; aa++) {
+          const s = seeds[bb][((aa % n) + n) % n];
+          let dth = s[0] - th; dth -= TAU * Math.round(dth / TAU);     // wraps around the vase
+          cand.push([dth * rAvg, s[1] - z]);
+        }
+      }
+      // nearest seed, then the distance to each bisector with it
+      let best = 0, bd = Infinity;
+      for (let c = 0; c < cand.length; c++) { const d = cand[c][0] ** 2 + cand[c][1] ** 2; if (d < bd) { bd = d; best = c; } }
+      const s1 = cand[best];
+      ds.length = 0; let emin = Infinity;
+      for (let c = 0; c < cand.length; c++) {
+        if (c === best) continue;
+        const sx = cand[c][0] - s1[0], sy = cand[c][1] - s1[1], sl = Math.hypot(sx, sy);
+        if (sl < 1e-9) continue;
+        const e = (cand[c][0] ** 2 + cand[c][1] ** 2 - bd) / (2 * sl);
+        ds.push(e); if (e < emin) emin = e;
+      }
+      let e = emin;
+      // soft minimum: rounds the hole corners and webs the struts; + k·ln 2 keeps the middle of each edge in place
+      if (k > 1e-6) { let sum = 0; for (const d of ds) if (d < emin + 8 * k) sum += Math.exp(-(d - emin) / k); e = emin - k * Math.log(sum) + k * Math.LN2 * 0.5; }
+      let v = w - e;
+      if (Math.abs(v) < 1e-4) v = v < 0 ? -1e-4 : 1e-4;
+      f[o + i] = v;
+    }
+  }
+  if (p.safe) archTops(p, g, j0, f, w);
+  return f;
+}
+
+// Safe mode: holes get pointed-arch tops. Each row's holes are intervals around the vase (with exact ends from
+// the field). Going down, a hole may only widen by layer-step × tan(overhang) beyond the hole in the row above;
+// a hole that starts in a row starts as a point. The row's field is then rewritten as the distance to the kept
+// intervals, so the hole edges land exactly there: smooth arches, no flat steps.
+function rowHoles(f, o, N) {
+  let s0 = -1;
+  for (let i = 0; i < N; i++) if (f[o + i] > 0) { s0 = i; break; }
+  if (s0 < 0) return null;                                  // the whole row is hole
+  const out = [];
+  let a = null;
+  for (let k = 1; k <= N; k++) {
+    const i0 = (s0 + k - 1) % N, i1 = (s0 + k) % N, v0 = f[o + i0], v1 = f[o + i1];
+    if (v0 > 0 && v1 <= 0) a = s0 + k - 1 + v0 / (v0 - v1);
+    else if (v0 <= 0 && v1 > 0 && a !== null) { out.push([a, s0 + k - 1 + v0 / (v0 - v1)]); a = null; }
+  }
+  return out;
+}
+function mergeIntervals(list) {
+  list.sort((x, y) => x[0] - y[0]);
+  const out = [];
+  for (const iv of list) {
+    const last = out[out.length - 1];
+    if (last && iv[0] <= last[1]) last[1] = Math.max(last[1], iv[1]); else out.push([iv[0], iv[1]]);
+  }
+  return out;
+}
+function archTops(p, g, j0, f, w) {
+  const { pos, N, L } = g;
+  const dz = p.height / L, tanA = Math.tan((Math.min(Math.max(p.overhang, 10), 80) - 1) * Math.PI / 180);
+  let above = null;                                         // kept holes of the row above (vertex units, unwrapped)
+  for (let j = L; j >= j0; j--) {
+    const o = (j - j0) * N;
+    const holes = rowHoles(f, o, N);
+    if (!holes) { above = null; continue; }
+    let rAvg = 0;
+    for (let i = 0; i < N; i++) rAvg += Math.hypot(pos[(j * N + i) * 3], pos[(j * N + i) * 3 + 1]);
+    const du = TAU * (rAvg / N) / N, grow = dz * tanA / du;
+    const allowedRaw = [];
+    if (above) for (const [a, b] of above) for (const sh of [-N, 0, N]) allowedRaw.push([a + sh - grow, b + sh + grow]);
+    const allowed = mergeIntervals(allowedRaw);
+    let kept = [];
+    for (const [a, b] of holes) {
+      let hit = false;
+      for (const [c, d] of allowed) {
+        const lo = Math.max(a, c), hi = Math.min(b, d);
+        if (hi > lo) { kept.push([lo, hi]); hit = true; }
+      }
+      if (!hit) { const m = (a + b) / 2; kept.push([m - 1e-3, m + 1e-3]); }   // a new hole starts as a point
+    }
+    // back into one turn of the vase, without overlaps
+    kept = mergeIntervals(kept.map(([a, b]) => { const sh = Math.floor(a / N) * N; return [a - sh, b - sh]; }));
+    // rewrite the row as the distance (mm) to the kept holes: negative inside
+    for (let i = 0; i < N; i++) {
+      let d = Infinity, inside = false;
+      for (const [a, b] of kept) for (const sh of [-N, 0, N]) {
+        const x = i - sh;
+        if (x >= a && x <= b) { inside = true; d = Math.min(d, x - a, b - x); }
+        else if (!inside) d = Math.min(d, x < a ? a - x : x - b);
+      }
+      const v = (inside ? -d : d) * du;
+      const cap = w + 2;
+      f[o + i] = Math.max(-cap, Math.min(cap, Math.abs(v) < 1e-4 ? (inside ? -1e-4 : 1e-4) : v));
+    }
+    above = kept;
+  }
+}
+
+/** Watertight Voronoi vase: outer and inner wall with the holes cut out (marching squares on the wall
+ *  grid, so hole edges are smooth), the hole sides, solid bottom, inner floor and flat rim. */
+export function buildVoronoi(p, g) {
+  const { N, L } = g;
+  const { inner, j0, rows } = innerGrid(p, g);
+  const f = voronoiField(p, g, j0);
+  const G = (L + 1) * N, I = rows * N;
+  const P = [];                       // positions, grows with the hole-edge points
+  for (let k = 0; k < G * 3; k++) P.push(g.pos[k]);
+  for (let k = 0; k < I * 3; k++) P.push(inner[k]);
+  const cB = P.length / 3; P.push(0, 0, 0);
+  const cF = P.length / 3; P.push(0, 0, j0 * p.height / L);
+  const idx = [];
+  const out = (i, j) => j * N + i, inn = (i, j) => G + (j - j0) * N + i, fv = (i, j) => f[(j - j0) * N + i];
+  const cross = new Map();            // grid edge -> [outer, inner] point where the field is 0
+  const X = (i0, j0_, i1, j1) => {
+    const a = j0_ * N + i0, b = j1 * N + i1, key = a < b ? a * G + b : b * G + a;
+    let v = cross.get(key);
+    if (!v) {
+      const fa = fv(i0, j0_), fb = fv(i1, j1);
+      const t = Math.min(0.99, Math.max(0.01, fa / (fa - fb)));
+      const oa = out(i0, j0_) * 3, ob = out(i1, j1) * 3, ia = inn(i0, j0_) * 3, ib = inn(i1, j1) * 3;
+      const vo = P.length / 3; for (let c = 0; c < 3; c++) P.push(P[oa + c] + (P[ob + c] - P[oa + c]) * t);
+      const vi = P.length / 3; for (let c = 0; c < 3; c++) P.push(P[ia + c] + (P[ib + c] - P[ia + c]) * t);
+      v = [vo, vi]; cross.set(key, v);
+    }
+    return v;
+  };
+  // solid wall below the floor: plain outer quads
+  for (let j = 0; j < j0; j++) for (let i = 0; i < N; i++) {
+    const i1 = (i + 1) % N;
+    idx.push(out(i, j), out(i1, j), out(i1, j + 1), out(i, j), out(i1, j + 1), out(i, j + 1));
+  }
+  let holes = 0;
+  const emit = (poly) => {            // poly: counter-clockwise list of [outer, inner, isEdgePoint]
+    for (let q = 1; q + 1 < poly.length; q++) {
+      idx.push(poly[0][0], poly[q][0], poly[q + 1][0]);
+      idx.push(poly[0][1], poly[q + 1][1], poly[q][1]);
+    }
+    for (let q = 0; q < poly.length; q++) {
+      const a = poly[q], b = poly[(q + 1) % poly.length];
+      if (a[2] && b[2]) idx.push(b[0], a[0], a[1], b[0], a[1], b[1]);   // hole side, from a to b
+    }
+  };
+  for (let j = j0; j < L; j++) for (let i = 0; i < N; i++) {
+    const i1 = (i + 1) % N;
+    const C = [[i, j], [i1, j], [i1, j + 1], [i, j + 1]];
+    const s = C.map(([a, b]) => fv(a, b) > 0);
+    const n = s.filter(Boolean).length;
+    if (n === 0) { holes++; continue; }
+    const corner = q => [out(C[q][0], C[q][1]), inn(C[q][0], C[q][1]), false];
+    const edge = (q, r) => { const v = X(C[q][0], C[q][1], C[r][0], C[r][1]); return [v[0], v[1], true]; };
+    if (n === 2 && s[0] === s[2]) {   // saddle: the centre decides whether the two solid corners join
+      const centre = C.reduce((a, [x, y]) => a + fv(x, y), 0) / 4;
+      if (centre <= 0) {
+        if (s[0]) { emit([corner(0), edge(0, 1), edge(3, 0)]); emit([corner(2), edge(2, 3), edge(1, 2)]); }
+        else { emit([corner(1), edge(1, 2), edge(0, 1)]); emit([corner(3), edge(3, 0), edge(2, 3)]); }
+        continue;
+      }
+    }
+    const poly = [];
+    for (let q = 0; q < 4; q++) {
+      if (s[q]) poly.push(corner(q));
+      if (s[q] !== s[(q + 1) % 4]) poly.push(edge(q, (q + 1) % 4));
+    }
+    emit(poly);
+  }
+  const oTop = L * N, iTop = G + (rows - 1) * N;
+  for (let i = 0; i < N; i++) {
+    const i1 = (i + 1) % N;
+    idx.push(cB, i1, i);                                         // bottom, facing down
+    idx.push(cF, G + i, G + i1);                                 // inner floor, facing up
+    idx.push(oTop + i, oTop + i1, iTop + i1, oTop + i, iTop + i1, iTop + i);   // rim
+  }
+  return { pos: new Float32Array(P), idx: new Uint32Array(idx), N, L, open: holes / (N * (L - j0)) };
 }
 
 /** Binary STL from indexed triangles. */
@@ -564,7 +787,7 @@ export function randomParams(keep, rnd = Math.random) {
   const profile = base.map(v => +Math.min(1, Math.max(0.25, v + between(-0.1, 0.1))).toFixed(3));
   let profileT = UNIFORM_T.slice();
   if (rnd() < 0.4) for (let i = 1; i < 5; i++) profileT[i] = +(UNIFORM_T[i] + between(-0.07, 0.07)).toFixed(3);
-  const p = { ...DEFAULTS, height: keep.height, diameter: keep.diameter, profile, profileT, mode, wall: keep.wall ?? 0, safe: keep.safe ?? 1, overhang: keep.overhang ?? 45, lineWidth: keep.lineWidth ?? 0.6, layerHeight: keep.layerHeight ?? 0.2 };
+  const p = { ...DEFAULTS, height: keep.height, diameter: keep.diameter, profile, profileT, mode, voronoi: keep.voronoi ?? 0, wall: keep.wall ?? 0, safe: keep.safe ?? 1, overhang: keep.overhang ?? 45, lineWidth: keep.lineWidth ?? 0.6, layerHeight: keep.layerHeight ?? 0.2 };
   p.shape = pick(['circle', 'circle', 'polygon', 'polygon', 'star', 'flower', 'oval']);
   p.sides = between(3, 10, 1); p.points = between(4, 10, 1); p.starDepth = +between(0.12, 0.4).toFixed(2);
   p.petals = between(3, 10, 1); p.petalDepth = +between(0.1, 0.35).toFixed(2);
@@ -588,6 +811,11 @@ export function randomParams(keep, rnd = Math.random) {
     p.patternStretch = +between(0.7, 1.5).toFixed(2);
     if (p.pattern === 'lowpoly') { p.patternDepth = +between(0, 3).toFixed(1); p.ridges = 0; p.bandAmp = 0; p.wobble = rnd() < 0.5 ? p.wobble : 0; }
     else { p.patternDepth = +(between(1, 4) * (rnd() < 0.3 ? -1 : 1)).toFixed(1); if (rnd() < 0.6) p.ridges = 0; }
+  }
+  if (p.voronoi) {
+    p.vCells = between(5, 16, 1); p.vStretch = +between(0.9, 2).toFixed(2); p.vStrut = +between(2, 5).toFixed(1);
+    p.vOrganic = +between(0, 1.2).toFixed(2); p.vJitter = +between(0.3, 1).toFixed(2); p.vSeed = between(1, 999, 1);
+    p.ridges = 0; p.pattern = 'none'; p.bandAmp = 0;
   }
   return p;
 }
