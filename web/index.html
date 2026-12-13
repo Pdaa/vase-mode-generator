@@ -47,15 +47,14 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .icons svg{width:30px;height:30px;display:block}
 .icons path{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linejoin:round;filter:drop-shadow(0 0 2px rgba(57,255,106,.6))}
 .icons button[aria-pressed=true] path{filter:none}
-.profwrap{display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px;align-items:start;margin-top:10px}
-#prof{width:120px;height:170px;border:1px solid var(--line);background:#000;touch-action:none;cursor:ew-resize;display:block}
+.profwrap{margin-top:10px}
+#prof{width:100%;height:auto;aspect-ratio:3/2;border:1px solid var(--line);background:#000;touch-action:none;cursor:ew-resize;display:block}
 .warn{color:var(--ink);font-weight:700}
 .warn::before{content:"!! "}
 /* stage */
 .stage{position:relative;background:#000;border:1px solid var(--line);aspect-ratio:4/3;max-height:78vh;width:100%;overflow:hidden}
 @media(max-width:600px){.stage{aspect-ratio:1/1}}
 .stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-.cap{position:absolute;left:14px;top:10px;font-size:13px;color:var(--mute);pointer-events:none}
 .legend{position:absolute;right:14px;top:10px;font-size:13px;color:var(--mute);pointer-events:none}
 .legend i{display:inline-block;width:10px;height:10px;background:#eaffef;box-shadow:var(--glow);margin-right:6px;vertical-align:-1px}
 .bar{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;padding:12px 0}
@@ -64,17 +63,14 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .rand{border-color:var(--acc)}
 .stats{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums;line-height:1.7}
 .stats b{color:var(--ink);font-weight:400}
-.tips{color:var(--mute);font-size:14px;max-width:80ch;margin-top:10px}
-.tips li{margin:4px 0}.tips ul{list-style:none;padding-left:1em}.tips li::before{content:"- "}.tips summary{cursor:pointer;color:var(--ink)}
 </style>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=1.1.0" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=1.2.0" } }
 </script>
 </head>
 <body>
 <header class="top">
   <h1>vase_mode_generator<span class="cursor" aria-hidden="true"></span></h1><span class="ver" id="ver"></span>
-  <p>Shape a vase, check it for overhangs and download a watertight STL for vase mode (spiralize outer contour).</p>
 </header>
 <main class="app">
 <section class="panel ctl" aria-label="Settings">
@@ -85,8 +81,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
   <div class="grp"><h2>Profile</h2>
     <div class="icons" id="presets"></div>
     <div class="profwrap">
-      <canvas id="prof" width="240" height="340" aria-label="Profile editor: drag the points sideways"></canvas>
-      <p class="note">Drag the points sideways to reshape the outline, bottom to top. Double-click a point to snap it to the one below.</p>
+      <canvas id="prof" width="480" height="320" title="Drag the points sideways. Double-click: same as the point below." aria-label="Profile editor: drag the points sideways"></canvas>
     </div>
   </div>
   <div class="grp"><h2>Cross-section</h2>
@@ -114,7 +109,6 @@ input[type=range]{width:100%;accent-color:var(--acc)}
     <div class="row"><span>Depth</span><input type="range" data-k="bandAmp" min="0" max="8" step="0.1" data-u="mm"><output></output></div>
     <div class="row"><span>Count</span><input type="range" data-k="bands" min="1" max="20" step="1"><output></output></div>
     <div class="row"><span>Spiral starts</span><input type="range" data-k="bandSpiral" min="-12" max="12" step="1"><output></output></div>
-    <p class="note">Horizontal rings. With spiral starts they become helical grooves.</p>
   </div>
   <div class="grp"><h2>Wobble</h2>
     <div class="row"><span>Amount</span><input type="range" data-k="wobble" min="0" max="1" step="0.01" data-u="%"><output></output></div>
@@ -127,7 +121,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
   </div>
 </section>
 <section class="stagecol">
-  <div class="stage" id="stage"><canvas id="c3d"></canvas><span class="cap" id="cap">Preview · drag to orbit, scroll to zoom</span><span class="legend" id="legend"><i></i>overhang (white)</span></div>
+  <div class="stage" id="stage"><canvas id="c3d"></canvas><span class="legend" id="legend"><i></i>overhang</span></div>
   <div class="bar">
     <button class="btn rand" id="rand">Randomize</button>
     <button class="btn" id="back" disabled>Back</button>
@@ -138,25 +132,15 @@ input[type=range]{width:100%;accent-color:var(--acc)}
   </div>
   <div class="stats" id="stats"></div>
   <div class="stats" id="warns"></div>
-  <details class="tips" open><summary>Vase mode tips</summary>
-    <ul>
-      <li>Slicer: Cura "Spiralize Outer Contour", PrusaSlicer "Spiral vase", Bambu/Orca "Spiral vase". The STL is a closed solid; the slicer removes the top and infill.</li>
-      <li>Walls are one line thick, so a wider line makes a stronger vase: 0.6-0.8 mm with a 0.4 mm nozzle, 1.0-1.2 mm with a 0.6 mm nozzle. Set the same width under Print check for the weight estimate.</li>
-      <li>Bottom: 3-5 solid layers. Layer height 0.2-0.3 mm. Slow down a little for tall, narrow vases.</li>
-      <li>White areas lean outwards more than the max overhang; keep them small, or lower the twist, ridge depth or the change in width there.</li>
-      <li>Ridges much closer together than about 4 line widths blur together. Sharp inward corners get rounded by the nozzle.</li>
-      <li>Watertight vases: use a wide line, slightly higher flow (around 105%) and a temperature at the top of the filament range.</li>
-    </ul>
-  </details>
 </section>
 </main>
 
 <script type="module">
 import * as THREE from 'three';
-import { OrbitControls } from './vendor/OrbitControls.js?v=1.1.0';
-import { PRESETS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams } from './vase.js?v=1.1.0';
+import { OrbitControls } from './vendor/OrbitControls.js?v=1.2.0';
+import { PRESETS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams } from './vase.js?v=1.2.0';
 
-const APP_VERSION = '1.1.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
+const APP_VERSION = '1.2.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
 const $ = id => document.getElementById(id);
 $('ver').textContent = 'v' + APP_VERSION;
 

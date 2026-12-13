@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.2.0 — 2026-12-13
+- Removed the explanation texts (intro, preview caption, notes, tips) for more room; the profile editor is now full width.
+
 ## v1.1.0 — 2026-12-13
 - Same look as the Spiral Ornament Maker: green-phosphor terminal, one colour. The vase preview is green, with overhangs in white.
 - Removed the filament colour picker.
