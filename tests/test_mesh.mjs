@@ -115,6 +115,15 @@ for (let i = 0; i < n; i++) {
 }
 // extremes
 check('extreme', { ...DEFAULTS, height: 300, diameter: 250, shape: 'star', points: 12, starDepth: 0.6, ridges: 60, ridgeDepth: 8, twist: 720, twistMode: 'zigzag', bandAmp: 8, bands: 20, bandSpiral: 12, wobble: 1 });
+// the deepest settings the sliders allow
+const deepest = { ...DEFAULTS, shape: 'star', points: 12, starDepth: 0.85, ridges: 60, ridgeDepth: 25, bandAmp: 25, bands: 20, bandSpiral: 12, wobble: 2.5, twist: 720, twistMode: 'zigzag' };
+for (const safe of [0, 1]) for (const wall of [0, 5]) {
+  check(`deepest safe${safe} wall${wall}`, { ...deepest, safe, wall });
+  check(`deepest pattern safe${safe} wall${wall}`, { ...DEFAULTS, pattern: 'hex', patternDepth: 20, patternCount: 6, ridges: 0, safe, wall });
+  check(`deepest sunk pattern safe${safe} wall${wall}`, { ...DEFAULTS, pattern: 'square', patternDepth: -20, patternCount: 8, ridges: 0, safe, wall });
+  check(`deepest lowpoly safe${safe} wall${wall}`, { ...DEFAULTS, pattern: 'lowpoly', patternDepth: 20, patternCount: 8, ridges: 0, safe, wall });
+  check(`deepest flower bowl safe${safe} wall${wall}`, { ...DEFAULTS, mode: 'bowl', height: 70, diameter: 180, profile: BOWL_PRESETS.open, shape: 'flower', petals: 8, petalDepth: 0.8, ridgeDepth: 25, safe, wall });
+}
 check('extreme safe 30°', { ...DEFAULTS, height: 300, diameter: 250, shape: 'star', points: 12, starDepth: 0.6, ridges: 60, ridgeDepth: 8, twist: 720, twistMode: 'zigzag', bandAmp: 8, bands: 20, bandSpiral: 12, wobble: 1, profile: PRESETS.chalice, overhang: 30 });
 check('tiny', { ...DEFAULTS, height: 20, diameter: 20, ridgeDepth: 8, bandAmp: 8, wobble: 1 });
 

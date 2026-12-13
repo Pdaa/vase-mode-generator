@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.8.0 — 2026-12-13
+- Far deeper settings: ridges and bands up to 25 mm (were 8), patterns ±20 mm and low-poly roughness up to 20 mm (were 6), star depth up to 85% (was 60%), petal depth up to 80% (was 50%), wobble up to 250% (was 100%).
+- Safe mode still keeps every design printable; on the deepest settings it trims and fills a lot, and says how much.
+- Tests: the deepest settings of every kind, with and without safe mode, single wall and 5 mm wall.
+
 ## v1.7.0 — 2026-12-13
 - Wall thickness, in vase and bowl mode: single (one line, printed in vase mode) or 0.8-5 mm. A thick wall makes a hollow shell: the inner wall keeps the set distance from the outside in every layer (narrow ridges and crests are filled, never too thin), with a solid floor (the wall thickness, at least 1.2 mm) and a flat rim. Where the vase is narrower than twice the wall, it is solid, and the app says so.
 - The preview shows the inner wall, floor and rim; the stats say how to print it (vase mode, or how many walls and no infill) and estimate the weight for the real wall.

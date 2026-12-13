@@ -67,7 +67,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .stats b{color:var(--ink);font-weight:400}
 </style>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=1.7.0" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=1.8.0" } }
 </script>
 </head>
 <body>
@@ -94,23 +94,23 @@ input[type=range]{width:100%;accent-color:var(--acc)}
     <div class="icons" id="shapes"></div>
     <div class="row" data-show="polygon"><span>Sides</span><input type="range" data-k="sides" min="3" max="12" step="1"><output></output></div>
     <div class="row" data-show="star"><span>Points</span><input type="range" data-k="points" min="3" max="12" step="1"><output></output></div>
-    <div class="row" data-show="star"><span>Star depth</span><input type="range" data-k="starDepth" min="0.05" max="0.6" step="0.01" data-u="%"><output></output></div>
+    <div class="row" data-show="star"><span>Star depth</span><input type="range" data-k="starDepth" min="0.05" max="0.85" step="0.01" data-u="%"><output></output></div>
     <div class="row" data-show="flower"><span>Petals</span><input type="range" data-k="petals" min="3" max="12" step="1"><output></output></div>
-    <div class="row" data-show="flower"><span>Petal depth</span><input type="range" data-k="petalDepth" min="0.05" max="0.5" step="0.01" data-u="%"><output></output></div>
+    <div class="row" data-show="flower"><span>Petal depth</span><input type="range" data-k="petalDepth" min="0.05" max="0.8" step="0.01" data-u="%"><output></output></div>
     <div class="row" data-show="oval"><span>Oval</span><input type="range" data-k="aspect" min="0.4" max="1" step="0.01" data-u="%"><output></output></div>
     <div class="row" data-show="polygon star flower"><span>Rounding</span><input type="range" data-k="round" min="0" max="1" step="0.01" data-u="%"><output></output></div>
   </div>
   <div class="grp"><h2>Ridges</h2>
     <div class="seg" id="ridgeStyle"></div>
     <div class="row"><span>Count</span><input type="range" data-k="ridges" min="0" max="60" step="1"><output></output></div>
-    <div class="row"><span>Depth</span><input type="range" data-k="ridgeDepth" min="0" max="8" step="0.1" data-u="mm"><output></output></div>
+    <div class="row"><span>Depth</span><input type="range" data-k="ridgeDepth" min="0" max="25" step="0.1" data-u="mm"><output></output></div>
     <div class="row"><span>Taper</span><input type="range" data-k="ridgeTaper" min="-1" max="1" step="0.05" data-u="taper"><output></output></div>
     <div class="row"><span>Ridge spiral</span><input type="range" data-k="ridgeTwist" min="-360" max="360" step="5" data-u="°"><output></output></div>
   </div>
   <div class="grp"><h2>Pattern</h2>
     <div class="icons" id="patterns"></div>
     <div class="row" data-pat><span>Cells around</span><input type="range" data-k="patternCount" min="3" max="48" step="1"><output></output></div>
-    <div class="row" data-pat><span id="patDepthL">Depth</span><input type="range" data-k="patternDepth" min="-6" max="6" step="0.1" data-u="mm"><output></output></div>
+    <div class="row" data-pat><span id="patDepthL">Depth</span><input type="range" data-k="patternDepth" min="-20" max="20" step="0.1" data-u="mm"><output></output></div>
     <div class="row" data-pat><span>Cell height</span><input type="range" data-k="patternStretch" min="0.4" max="2.5" step="0.05" data-u="%"><output></output></div>
   </div>
   <div class="grp"><h2>Twist</h2>
@@ -118,12 +118,12 @@ input[type=range]{width:100%;accent-color:var(--acc)}
     <div class="row"><span>Twist</span><input type="range" data-k="twist" min="-720" max="720" step="5" data-u="°"><output></output></div>
   </div>
   <div class="grp"><h2>Bands</h2>
-    <div class="row"><span>Depth</span><input type="range" data-k="bandAmp" min="0" max="8" step="0.1" data-u="mm"><output></output></div>
+    <div class="row"><span>Depth</span><input type="range" data-k="bandAmp" min="0" max="25" step="0.1" data-u="mm"><output></output></div>
     <div class="row"><span>Count</span><input type="range" data-k="bands" min="1" max="20" step="1"><output></output></div>
     <div class="row"><span>Spiral starts</span><input type="range" data-k="bandSpiral" min="-12" max="12" step="1"><output></output></div>
   </div>
   <div class="grp"><h2>Wobble</h2>
-    <div class="row"><span>Amount</span><input type="range" data-k="wobble" min="0" max="1" step="0.01" data-u="%"><output></output></div>
+    <div class="row"><span>Amount</span><input type="range" data-k="wobble" min="0" max="2.5" step="0.01" data-u="%"><output></output></div>
     <div class="row"><span>Seed</span><input type="range" data-k="seed" min="1" max="9999" step="1"><output></output></div>
   </div>
   <div class="grp"><h2>Print check</h2>
@@ -152,10 +152,10 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 
 <script type="module">
 import * as THREE from 'three';
-import { OrbitControls } from './vendor/OrbitControls.js?v=1.7.0';
-import { PRESETS, MODES, PATTERNS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams, innerGrid, floorOf } from './vase.js?v=1.7.0';
+import { OrbitControls } from './vendor/OrbitControls.js?v=1.8.0';
+import { PRESETS, MODES, PATTERNS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams, innerGrid, floorOf } from './vase.js?v=1.8.0';
 
-const APP_VERSION = '1.7.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
+const APP_VERSION = '1.8.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
 const $ = id => document.getElementById(id);
 $('ver').textContent = 'v' + APP_VERSION;
 
@@ -309,7 +309,7 @@ function syncUI() {
   for (const r of document.querySelectorAll('[data-pat]')) r.classList.toggle('hide', P.pattern === 'none');
   const lp = P.pattern === 'lowpoly', ds = document.querySelector('input[data-k=patternDepth]');
   $('patDepthL').textContent = lp ? 'Roughness' : 'Depth';
-  ds.min = lp ? 0 : -6; ds.value = P.patternDepth;
+  ds.min = lp ? 0 : -20; ds.value = P.patternDepth;
   ds.nextElementSibling.textContent = (lp || P.patternDepth <= 0 ? '' : '+') + P.patternDepth.toFixed(1) + ' mm';
   ds.title = lp ? 'Random unevenness of the facet corners' : 'Positive: pyramids stick out. Negative: sunk in.';
   const flat = P.pattern !== 'none';   // flat facets show crisp edges
