@@ -8,17 +8,19 @@ Design vases for 3D printing in vase mode (spiralize outer contour) and export a
 
 **Locally:** `npm run serve`, then http://localhost:8000 (it has to run through a web server because the page uses JavaScript modules).
 
-1. **Size**: height 30-300 mm, width 20-250 mm.
-2. **Profile**: 12 presets (round, tall, wide, flare, wave, drop, pillar, bag, barrel, chalice, bottle, cone). You can also drag the six points of the profile editor.
-3. **Cross-section**: circle, polygon (3-12 sides), star, flower or oval, with adjustable corner rounding.
-4. **Ridges**: count, depth, style (wave, scallop, pleat, saw), taper towards base or top, and a ridge spiral that turns the ridges on their own.
-5. **Twist**: the whole cross-section turns up the vase: linear, ease, swirl (out and back) or zigzag.
-6. **Bands**: horizontal rings, or helical grooves with spiral starts.
-7. **Wobble**: organic, seeded unevenness.
-8. **Randomize** makes a new design at the current size. **Back** goes back through the last 50 designs, and **Copy link** shares the exact design (all settings are in the URL).
-9. **Safe mode** (on by default): no part of the wall leans out more than the max overhang (25-70°, default 45°), and no layer shifts sideways more than half a line width from the layer below, so no gaps open up going upwards. This uses the line width and layer height under Print check. Where the design wants more, the shape is trimmed (outwards) or filled in (inwards) layer by layer, and the app shows by how much. Turn it off to see the design untrimmed, with steep areas in white.
-10. **Print check**: size, narrowest radius, steepest overhang, the share of the wall over your overhang limit (white in the preview), an estimated weight for your line width, and the STL size.
-11. **Download STL**: a closed, outward-facing solid with a flat bottom and top. The slicer removes the top and infill in vase mode.
+1. **Mode**: vase or bowl. Bowl mode has its own profiles (rounded, shallow, deep, open, flared, tulip, lotus, footed) and sizes (15-150 mm high, 50-300 mm wide).
+2. **Size**: height 30-300 mm, width 20-250 mm in vase mode.
+3. **Profile**: 12 presets (round, tall, wide, flare, wave, drop, pillar, bag, barrel, chalice, bottle, cone). You can also drag the six points of the profile editor.
+4. **Cross-section**: circle, polygon (3-12 sides), star, flower or oval, with adjustable corner rounding.
+5. **Ridges**: count, depth, style (wave, scallop, pleat, saw), taper towards base or top, and a ridge spiral that turns the ridges on their own.
+6. **Pattern**: low-poly pyramids of flat facets on a square, triangle or hex grid (cells around, depth out or in, cell height), or **lowpoly**: the whole wall as flat triangles, with adjustable roughness.
+7. **Twist**: the whole cross-section turns up the vase: linear, ease, swirl (out and back) or zigzag.
+8. **Bands**: horizontal rings, or helical grooves with spiral starts.
+9. **Wobble**: organic, seeded unevenness.
+10. **Randomize** makes a new design at the current size. **Back** goes back through the last 50 designs, and **Copy link** shares the exact design (all settings are in the URL).
+11. **Safe mode** (on by default): no part of the wall leans out more than the max overhang (25-70°, default 45°), and no layer shifts sideways more than half a line width from the layer below, so no gaps open up going upwards. This uses the line width and layer height under Print check. Where the design wants more, the shape is trimmed (outwards) or filled in (inwards) layer by layer, and the app shows by how much. Turn it off to see the design untrimmed, with steep areas in white.
+12. **Print check**: size, narrowest radius, steepest overhang, the share of the wall over your overhang limit (white in the preview), an estimated weight for your line width, and the STL size.
+13. **Download STL**: a closed, outward-facing solid with a flat bottom and top. The slicer removes the top and infill in vase mode.
 
 ## Visitor counter
 

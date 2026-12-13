@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.6.0 — 2026-12-13
+- Bowl mode: its own 8 profiles (rounded, shallow, deep, open, flared, tulip, lotus, footed), sizes (15-150 mm high, 50-300 mm wide, default 70 × 180) and 24 pattern cells around. At the default size none of the bowls leans out more than 45°.
+- Patterns: low-poly pyramids of flat facets on a square, triangle or hex grid (cells around, depth out or in, cell height), and a low-poly look that turns the whole wall into flat triangles with adjustable roughness. Patterns meet seamlessly all the way around and follow the twist.
+- Picking a pattern turns ridges off (they can be added back), so the pattern shows. Patterns are drawn with flat shading for crisp facets.
+- Randomize keeps the mode and sometimes picks a pattern.
+- Tests: every bowl profile, every pattern (with and without safe mode), seam check, bowls printable at their default size.
+
 ## v1.5.0 — 2026-12-13
 - Visitor counter under the stats, same as the Spiral Ornament Maker (countapi.mileshilliard.com, public count; each browser counted once).
 

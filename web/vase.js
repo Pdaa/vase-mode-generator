@@ -18,7 +18,23 @@ export const PRESETS = {
   cone:    [1.00, 0.90, 0.78, 0.66, 0.55, 0.45],
 };
 
+// Bowl mode: wide and low. At the default 70 × 180 mm none leans out more than 45°, so safe mode leaves them as drawn.
+export const BOWL_PRESETS = {
+  rounded:  [0.50, 0.62, 0.73, 0.83, 0.92, 0.98],
+  shallow:  [0.60, 0.71, 0.81, 0.89, 0.95, 1.00],
+  deep:     [0.55, 0.66, 0.76, 0.85, 0.92, 0.96],
+  open:     [0.45, 0.56, 0.67, 0.78, 0.89, 1.00],
+  flared:   [0.50, 0.56, 0.63, 0.72, 0.84, 0.96],
+  tulip:    [0.55, 0.67, 0.78, 0.86, 0.90, 0.88],
+  lotus:    [0.50, 0.62, 0.72, 0.75, 0.86, 0.97],
+  footed:   [0.45, 0.43, 0.54, 0.66, 0.78, 0.90],
+};
+export const MODES = { vase: { presets: PRESETS, height: [30, 300, 150], diameter: [20, 250, 100], profile: 'round', patternCount: 12 },
+                       bowl: { presets: BOWL_PRESETS, height: [15, 150, 70], diameter: [50, 300, 180], profile: 'rounded', patternCount: 24 } };
+
 export const SHAPES = ['circle', 'polygon', 'star', 'flower', 'oval'];
+// Low-poly side patterns: pyramids of flat facets on a square, triangle or hex grid, or the whole wall in flat triangles.
+export const PATTERNS = ['none', 'square', 'triangle', 'hex', 'lowpoly'];
 export const RIDGE_STYLES = ['wave', 'scallop', 'pleat', 'saw'];
 export const TWIST_MODES = ['linear', 'ease', 'swirl', 'zigzag'];
 
@@ -30,6 +46,8 @@ export const DEFAULTS = {
   twist: 90, twistMode: 'linear',
   bandAmp: 0, bands: 4, bandSpiral: 0,
   wobble: 0, seed: 1,
+  mode: 'vase',
+  pattern: 'none', patternCount: 12, patternDepth: 2, patternStretch: 1,
   safe: 1, overhang: 45,      // safe mode: no part of the wall leans out more than `overhang` degrees,
   lineWidth: 0.6, layerHeight: 0.2,  // and no layer shifts sideways more than half a line width from the one below
 };
@@ -181,14 +199,44 @@ function wobbleTerms(seed) {
   return terms;
 }
 
+/* ---------- low-poly patterns, in cell units: u around (period 1, `patternCount` cells), v up ---------- */
+const S3 = Math.sqrt(3);
+function patSquare(u, v) {                 // square pyramid, 4 flat facets
+  const fu = u - Math.floor(u) - 0.5, fv = v - Math.floor(v) - 0.5;
+  return 1 - 2 * Math.max(Math.abs(fu), Math.abs(fv));
+}
+function triCell(u, v) {                   // equilateral triangle (side 1) holding (u,v): lattice i, j, upper?, barycentric weights
+  const s = v * 2 / S3, t = u - s / 2, i = Math.floor(t), j = Math.floor(s), ft = t - i, fs = s - j;
+  return ft + fs < 1 ? [i, j, 0, 1 - ft - fs, ft, fs] : [i, j, 1, ft + fs - 1, 1 - ft, 1 - fs];
+}
+function patTri(u, v) { const c = triCell(u, v); return 3 * Math.min(c[3], c[4], c[5]); }   // 3 facets
+function patHex(u, v) {                    // hexagon pyramid, 6 facets; hexes 1 wide, rows offset by half
+  const rowH = S3 / 2, j0 = Math.floor(v / rowH);
+  let best = Infinity;
+  for (let j = j0 - 1; j <= j0 + 2; j++) {
+    const off = (j & 1) ? 0.5 : 0, dy = v - j * rowH, i0 = Math.round(u - off);
+    for (let i = i0 - 1; i <= i0 + 1; i++) {
+      const dx = u - (i + off);
+      const d = 2 * Math.max(Math.abs(dx), Math.abs(dx / 2 + dy * rowH), Math.abs(dx / 2 - dy * rowH));
+      if (d < best) best = d;
+    }
+  }
+  return Math.max(0, 1 - best);
+}
+function hash2(i, j, seed) {
+  let h = Math.imul(i * 374761393 + j * 668265263 + seed * 2246822519, 3266489917) ^ 0x5bd1e995;
+  h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
 /** Radius function for a parameter set: returns (t 0..1, θ in shape frame) -> radius in mm. */
 export function radiusFn(p) {
   const tab = shapeTable(p);
   const R = p.diameter / 2;
   const rt = p.ridgeTwist * Math.PI / 180;
   const wob = p.wobble > 0 ? wobbleTerms(p.seed) : null;
-  return (t, th, base) => {
-    let r = base * sampleTab(tab, th);
+  const raw = (t, th) => {
+    let r = R * profileAt(p.profile, t) * sampleTab(tab, th);
     if (p.ridges > 0 && p.ridgeDepth > 0) {
       const tp = p.ridgeTaper;
       const mul = tp >= 0 ? 1 - tp * (1 - t) : 1 + tp * t;
@@ -200,8 +248,42 @@ export function radiusFn(p) {
       for (const q of wob) w += q.a * Math.sin(q.m * th + q.ph) * Math.sin(TAU * q.f * t + q.ph2);
       r += p.wobble * w * R * 0.25;
     }
-    return Math.max(r, MIN_R);
+    return r;
   };
+  if (!p.pattern || p.pattern === 'none') return (t, th) => Math.max(raw(t, th), MIN_R);
+  // cells: `patternCount` around; cell height = cell width at the average radius × stretch
+  const n = Math.max(3, Math.round(p.patternCount));
+  const avg = p.profile.reduce((a, b) => a + b, 0) / p.profile.length;
+  const cellW = TAU * R * avg / n, cellH = cellW * p.patternStretch;
+  const toU = th => th / TAU * n, toV = t => t * p.height / cellH;
+  if (p.pattern === 'lowpoly') {
+    // the whole wall in flat triangles: the shape is sampled at the corners of a triangle grid, and each
+    // point lies on the flat plane through its triangle's three corners (not just a blend of their radii,
+    // which would stay round)
+    const corner = (i, j) => {
+      const ii = ((i % n) + n) % n, th = (ii + j / 2) / n * TAU, z = j * S3 / 2 * cellH;
+      const r = Math.max(raw(Math.min(Math.max(z / p.height, 0), 1), th) + (hash2(ii, j, p.seed) - 0.5) * p.patternDepth, MIN_R);
+      const thw = (i + j / 2) / n * TAU;   // unwrapped angle, so the triangle doesn't jump across the seam
+      return [r * Math.cos(thw), r * Math.sin(thw), z, r];
+    };
+    return (t, th) => {
+      const [i, j, up, a, b, c] = triCell(toU(th), toV(t));
+      const P = up ? [corner(i + 1, j + 1), corner(i, j + 1), corner(i + 1, j)] : [corner(i, j), corner(i + 1, j), corner(i, j + 1)];
+      const z = t * p.height;
+      const ux = P[1][0] - P[0][0], uy = P[1][1] - P[0][1], uz = P[1][2] - P[0][2];
+      const vx = P[2][0] - P[0][0], vy = P[2][1] - P[0][1], vz = P[2][2] - P[0][2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const den = nx * Math.cos(th) + ny * Math.sin(th);
+      let r = a * P[0][3] + b * P[1][3] + c * P[2][3];
+      if (Math.abs(den) > 1e-9 * Math.hypot(nx, ny, nz)) {
+        const rp = (nx * P[0][0] + ny * P[0][1] + nz * (P[0][2] - z)) / den;
+        if (rp > 0 && rp < r * 2) r = rp;
+      }
+      return Math.max(r, MIN_R);
+    };
+  }
+  const f = p.pattern === 'square' ? patSquare : p.pattern === 'triangle' ? patTri : patHex;
+  return (t, th) => Math.max(raw(t, th) + p.patternDepth * f(toU(th), toV(t)), MIN_R);
 }
 
 /** How finely to sample, from the amount of detail around and up the vase. */
@@ -212,12 +294,18 @@ export function resolution(p, fine) {
   if (p.shape === 'star') around = Math.max(around, p.points * 2);
   if (p.shape === 'flower') around = Math.max(around, p.petals * 2);
   if (p.bandAmp > 0) around = Math.max(around, Math.abs(p.bandSpiral));
+  let patRows = 0;
+  if (p.pattern && p.pattern !== 'none') {
+    around = Math.max(around, p.patternCount * (p.pattern === 'square' ? 1.5 : 2));
+    const avg = p.profile.reduce((a, b) => a + b, 0) / p.profile.length;
+    patRows = p.height / (Math.PI * p.diameter * avg / p.patternCount * p.patternStretch);
+  }
   const perFeature = fine ? 28 : 14;
   const N = Math.min(fine ? 1024 : 512, Math.max(fine ? 360 : 180, Math.ceil(around * perFeature / 4) * 4));
   // up: twist moves features sideways, bands add vertical waves
   const twistTurns = Math.abs(p.twist) / 360 * (p.twistMode === 'zigzag' ? 4 : 1) + Math.abs(p.ridgeTwist) / 360;
   const sideways = twistTurns * Math.max(around, 1) * 6;
-  const vert = (p.bandAmp > 0 ? p.bands * 16 : 0) + (p.wobble > 0 ? 24 : 0);
+  const vert = (p.bandAmp > 0 ? p.bands * 16 : 0) + (p.wobble > 0 ? 24 : 0) + patRows * 20;
   const want = Math.max(p.height / (fine ? 0.6 : 1.2), 60 + sideways + vert);
   const L = Math.min(fine ? 500 : 240, Math.ceil(want));
   return { N, L };
@@ -233,7 +321,6 @@ export function resolution(p, fine) {
  *  A triangle between two rings then can't lean (either way) more than these limits. */
 export function buildGrid(p, N, L) {
   const rf = radiusFn(p);
-  const R = p.diameter / 2;
   const pos = new Float32Array((L + 1) * N * 3);
   const cosT = new Float64Array(N), sinT = new Float64Array(N);
   for (let i = 0; i < N; i++) { cosT[i] = Math.cos(TAU * i / N); sinT[i] = Math.sin(TAU * i / N); }
@@ -246,9 +333,8 @@ export function buildGrid(p, N, L) {
   for (let j = 0; j <= L; j++) {
     const t = j / L, z = t * p.height;
     const tw = twistAt(p, t);
-    const base = R * profileAt(p.profile, t);
     for (let i = 0; i < N; i++) {
-      let r = rf(t, TAU * i / N - tw, base);
+      let r = rf(t, TAU * i / N - tw);
       if (j > 0) {
         if (r > prev[i] + out) { trimmed = Math.max(trimmed, r - prev[i] - out); r = prev[i] + out; }
         else if (r < prev[i] - inn) { filled = Math.max(filled, prev[i] - inn - r); r = prev[i] - inn; }
@@ -358,10 +444,11 @@ export function analyze(p, grid, limitDeg = 45) {
 export function randomParams(keep, rnd = Math.random) {
   const pick = a => a[Math.floor(rnd() * a.length)];
   const between = (a, b, step = 0) => { const v = a + rnd() * (b - a); return step ? Math.round(v / step) * step : v; };
-  const names = Object.keys(PRESETS);
-  const base = PRESETS[pick(names)];
+  const mode = MODES[keep.mode] ? keep.mode : 'vase';
+  const presets = MODES[mode].presets;
+  const base = presets[pick(Object.keys(presets))];
   const profile = base.map(v => +Math.min(1, Math.max(0.25, v + between(-0.1, 0.1))).toFixed(3));
-  const p = { ...DEFAULTS, height: keep.height, diameter: keep.diameter, profile, safe: keep.safe ?? 1, overhang: keep.overhang ?? 45, lineWidth: keep.lineWidth ?? 0.6, layerHeight: keep.layerHeight ?? 0.2 };
+  const p = { ...DEFAULTS, height: keep.height, diameter: keep.diameter, profile, mode, safe: keep.safe ?? 1, overhang: keep.overhang ?? 45, lineWidth: keep.lineWidth ?? 0.6, layerHeight: keep.layerHeight ?? 0.2 };
   p.shape = pick(['circle', 'circle', 'polygon', 'polygon', 'star', 'flower', 'oval']);
   p.sides = between(3, 10, 1); p.points = between(4, 10, 1); p.starDepth = +between(0.12, 0.4).toFixed(2);
   p.petals = between(3, 10, 1); p.petalDepth = +between(0.1, 0.35).toFixed(2);
@@ -379,5 +466,12 @@ export function randomParams(keep, rnd = Math.random) {
   p.bands = between(2, 12, 1); p.bandSpiral = rnd() < 0.4 ? between(-6, 6, 1) : 0;
   p.wobble = rnd() < 0.25 ? +between(0.1, 0.6).toFixed(2) : 0;
   p.seed = Math.floor(rnd() * 9999) + 1;
+  if (rnd() < 0.35) {
+    p.pattern = pick(['square', 'triangle', 'hex', 'hex', 'lowpoly', 'lowpoly']);
+    p.patternCount = between(6, 30, 1);
+    p.patternStretch = +between(0.7, 1.5).toFixed(2);
+    if (p.pattern === 'lowpoly') { p.patternDepth = +between(0, 3).toFixed(1); p.ridges = 0; p.bandAmp = 0; p.wobble = rnd() < 0.5 ? p.wobble : 0; }
+    else { p.patternDepth = +(between(1, 4) * (rnd() < 0.3 ? -1 : 1)).toFixed(1); if (rnd() < 0.6) p.ridges = 0; }
+  }
   return p;
 }

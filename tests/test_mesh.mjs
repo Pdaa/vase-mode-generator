@@ -1,6 +1,6 @@
 // Checks that every exported solid is a clean, watertight, outward-facing mesh with the right size.
 // Runs every preset with every cross-section, then random designs. `node tests/test_mesh.mjs` (RANDOM=500 for more).
-import { MAX_SHIFT, PRESETS, SHAPES, DEFAULTS, buildSolid, toSTL, randomParams, mulberry32, analyze, buildGrid, resolution } from '../web/vase.js';
+import { MAX_SHIFT, PRESETS, BOWL_PRESETS, PATTERNS, MODES, radiusFn, SHAPES, DEFAULTS, buildSolid, toSTL, randomParams, mulberry32, analyze, buildGrid, resolution } from '../web/vase.js';
 import { readFileSync } from 'node:fs';
 
 let fails = 0, count = 0;
@@ -65,10 +65,28 @@ for (const [pre, profile] of Object.entries(PRESETS))
   for (const shape of SHAPES)
     check(`${pre}/${shape}`, { ...DEFAULTS, profile, shape });
 
+for (const [pre, profile] of Object.entries(BOWL_PRESETS)) {
+  const p = { ...DEFAULTS, mode: 'bowl', height: MODES.bowl.height[2], diameter: MODES.bowl.diameter[2], profile };
+  check(`bowl ${pre}`, p);
+  // at the default size the plain bowl is printable as drawn (safe mode has nothing to trim)
+  const plain = { ...p, ridges: 0, twist: 0, safe: 0 }, r = resolution(plain, true);
+  const a = analyze(plain, buildGrid(plain, r.N, r.L));
+  if (a.overhangMax > 45) fail(`bowl ${pre}`, `leans out ${a.overhangMax.toFixed(1)}° at the default size`);
+}
+for (const pattern of PATTERNS) for (const shape of ['circle', 'star']) for (const safe of [0, 1]) {
+  const p = { ...DEFAULTS, pattern, shape, safe, patternCount: 9, patternDepth: pattern === 'lowpoly' ? 2 : 4, patternStretch: 0.8 };
+  check(`pattern ${pattern}/${shape}/safe${safe}`, p);
+  // the pattern meets itself where the wall wraps around
+  const f = radiusFn(p);
+  for (let k = 0; k <= 40; k++) if (Math.abs(f(k / 40, 0) - f(k / 40, Math.PI * 2)) > 1e-6) { fail(`pattern ${pattern} seam`, `t=${k / 40}`); break; }
+  // and actually changes the wall
+  if (pattern !== 'none') { const g = radiusFn({ ...p, pattern: 'none' }); let d = 0; for (let k = 0; k < 400; k++) d = Math.max(d, Math.abs(f(k / 400, k * 0.37) - g(k / 400, k * 0.37))); if (d < 0.5) fail(`pattern ${pattern}`, 'no visible effect'); }
+}
+
 const rnd = mulberry32(12345);
 const n = +(process.env.RANDOM || 150);
 for (let i = 0; i < n; i++) {
-  const keep = { height: 40 + Math.round(rnd() * 260), diameter: 30 + Math.round(rnd() * 220), safe: i % 3 ? 1 : 0, overhang: 30 + Math.round(rnd() * 40), lineWidth: [0.4, 0.5, 0.6, 0.8, 1.0][i % 5], layerHeight: [0.12, 0.2, 0.28, 0.32][i % 4] };
+  const keep = { mode: i % 4 ? 'vase' : 'bowl', height: 40 + Math.round(rnd() * 260), diameter: 30 + Math.round(rnd() * 220), safe: i % 3 ? 1 : 0, overhang: 30 + Math.round(rnd() * 40), lineWidth: [0.4, 0.5, 0.6, 0.8, 1.0][i % 5], layerHeight: [0.12, 0.2, 0.28, 0.32][i % 4] };
   check(`random#${i}`, randomParams(keep, rnd));
 }
 // extremes

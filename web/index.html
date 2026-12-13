@@ -67,7 +67,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .stats b{color:var(--ink);font-weight:400}
 </style>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=1.5.0" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=1.6.0" } }
 </script>
 </head>
 <body>
@@ -76,6 +76,9 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 </header>
 <main class="app">
 <section class="panel ctl" aria-label="Settings">
+  <div class="grp"><h2>Mode</h2>
+    <div class="seg" id="mode"></div>
+  </div>
   <div class="grp"><h2>Size</h2>
     <div class="row"><span>Height</span><input type="range" data-k="height" min="30" max="300" step="1"><output></output></div>
     <div class="row"><span>Width</span><input type="range" data-k="diameter" min="20" max="250" step="1"><output></output></div>
@@ -102,6 +105,12 @@ input[type=range]{width:100%;accent-color:var(--acc)}
     <div class="row"><span>Depth</span><input type="range" data-k="ridgeDepth" min="0" max="8" step="0.1" data-u="mm"><output></output></div>
     <div class="row"><span>Taper</span><input type="range" data-k="ridgeTaper" min="-1" max="1" step="0.05" data-u="taper"><output></output></div>
     <div class="row"><span>Ridge spiral</span><input type="range" data-k="ridgeTwist" min="-360" max="360" step="5" data-u="°"><output></output></div>
+  </div>
+  <div class="grp"><h2>Pattern</h2>
+    <div class="icons" id="patterns"></div>
+    <div class="row" data-pat><span>Cells around</span><input type="range" data-k="patternCount" min="3" max="48" step="1"><output></output></div>
+    <div class="row" data-pat><span id="patDepthL">Depth</span><input type="range" data-k="patternDepth" min="-6" max="6" step="0.1" data-u="mm"><output></output></div>
+    <div class="row" data-pat><span>Cell height</span><input type="range" data-k="patternStretch" min="0.4" max="2.5" step="0.05" data-u="%"><output></output></div>
   </div>
   <div class="grp"><h2>Twist</h2>
     <div class="seg" id="twistMode"></div>
@@ -142,10 +151,10 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 
 <script type="module">
 import * as THREE from 'three';
-import { OrbitControls } from './vendor/OrbitControls.js?v=1.5.0';
-import { PRESETS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams } from './vase.js?v=1.5.0';
+import { OrbitControls } from './vendor/OrbitControls.js?v=1.6.0';
+import { PRESETS, MODES, PATTERNS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams } from './vase.js?v=1.6.0';
 
-const APP_VERSION = '1.5.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
+const APP_VERSION = '1.6.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
 const $ = id => document.getElementById(id);
 $('ver').textContent = 'v' + APP_VERSION;
 
@@ -165,7 +174,7 @@ function decode(s) {
     const v = q.get(k), d = DEFAULTS[k];
     if (Array.isArray(d)) { const a = v.split(',').map(Number); if (a.length === d.length && a.every(x => x > 0 && x <= 1.5)) p[k] = a; }
     else if (typeof d === 'number') { const n = Number(v); if (Number.isFinite(n)) p[k] = n; }
-    else if ([SHAPES, RIDGE_STYLES, TWIST_MODES].some(list => list.includes(v))) p[k] = v;
+    else if ([SHAPES, RIDGE_STYLES, TWIST_MODES, PATTERNS, Object.keys(MODES)].some(list => list.includes(v))) p[k] = v;
   }
   return p;
 }
@@ -192,13 +201,60 @@ function shapeIcon(p) {
 
 function samePts(a, b) { return a.every((v, i) => Math.abs(v - b[i]) < 1e-3); }
 
-function buildButtons() {
+let presetMode = '';
+function buildPresets() {
+  if (presetMode === P.mode) return;
+  presetMode = P.mode;
   $('presets').innerHTML = '';
-  for (const [name, pts] of Object.entries(PRESETS)) {
+  for (const [name, pts] of Object.entries(MODES[P.mode].presets)) {
     const b = document.createElement('button');
     b.innerHTML = profileIcon(pts) + name; b.dataset.preset = name; b.title = name;
     b.onclick = () => { P.profile = pts.slice(); changed(); };
     $('presets').append(b);
+  }
+}
+function patternIcon(name) {
+  const L = (pts, close) => 'M' + pts.map(q => q.map(v => v.toFixed(1)).join(' ')).join('L') + (close ? 'Z' : '');
+  let d = '';
+  if (name === 'none') d = 'M5 4H25V26H5Z';
+  if (name === 'square') for (let x = 0; x < 2; x++) for (let y = 0; y < 2; y++) {
+    const a = 4 + x * 11, b = 4 + y * 11, c = a + 11, e = b + 11;
+    d += L([[a, b], [c, b], [c, e], [a, e]], 1) + L([[a, b], [c, e]]) + L([[c, b], [a, e]]);
+  }
+  if (name === 'triangle') { const h = 9.5; for (let r = 0; r < 2; r++) for (let k = 0; k < 3; k++) {
+    const y0 = 5 + r * h, y1 = y0 + h, x = 3 + k * 8 + (r ? 4 : 0);
+    d += L([[x, y1], [x + 8, y1], [x + 4, y0]], 1); } }
+  if (name === 'hex') for (const [cx, cy] of [[9.5, 9], [20.5, 9], [15, 18.5], [4, 18.5], [26, 18.5]]) {
+    const pts = []; for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + k * Math.PI / 3; pts.push([cx + 5.6 * Math.cos(a), cy + 5.6 * Math.sin(a)]); }
+    d += L(pts, 1);
+  }
+  if (name === 'lowpoly') d = L([[4, 26], [8, 5], [15, 14], [22, 4], [26, 26]], 1) + L([[8, 5], [11, 26], [15, 14], [19, 26], [22, 4]]) + L([[4, 26], [15, 14], [26, 26]]);
+  return `<svg viewBox="0 0 30 30"><path d="${d}"/></svg>`;
+}
+
+function buildButtons() {
+  buildPresets();
+  $('mode').innerHTML = '';
+  for (const m of Object.keys(MODES)) {
+    const b = document.createElement('button'); b.textContent = m; b.dataset.v = m;
+    b.onclick = () => {
+      if (P.mode === m) return;
+      const M = MODES[m];
+      P.mode = m; P.height = M.height[2]; P.diameter = M.diameter[2]; P.profile = M.presets[M.profile].slice(); P.patternCount = M.patternCount;
+      changed(true);
+    };
+    $('mode').append(b);
+  }
+  $('patterns').innerHTML = '';
+  for (const n of PATTERNS) {
+    const b = document.createElement('button');
+    b.innerHTML = patternIcon(n) + n; b.dataset.v = n; b.title = n;
+    b.onclick = () => {
+      if (n === 'lowpoly' && P.patternDepth < 0) P.patternDepth = -P.patternDepth;
+      if (P.pattern === 'none' && n !== 'none') P.ridges = 0;   // a pattern under ridges hardly shows; ridges can be added back
+      P.pattern = n; changed();
+    };
+    $('patterns').append(b);
   }
   $('shapes').innerHTML = '';
   for (const s of SHAPES) {
@@ -241,7 +297,20 @@ $('showOver').addEventListener('change', () => changed());
 function syncUI() {
   for (const s of sliders) { s.value = P[s.dataset.k]; s.nextElementSibling.textContent = fmt(s.dataset.k, P[s.dataset.k], s.dataset.u); }
   $('safe').setAttribute('aria-pressed', !!P.safe);
-  for (const b of $('presets').children) b.setAttribute('aria-pressed', samePts(PRESETS[b.dataset.preset], P.profile));
+  buildPresets();
+  const M = MODES[P.mode];
+  for (const [k, r] of [['height', M.height], ['diameter', M.diameter]]) { const sl = document.querySelector(`input[data-k=${k}]`); sl.min = r[0]; sl.max = r[1]; sl.value = P[k]; }
+  for (const b of $('presets').children) b.setAttribute('aria-pressed', samePts(M.presets[b.dataset.preset], P.profile));
+  for (const b of $('mode').children) b.setAttribute('aria-pressed', b.dataset.v === P.mode);
+  for (const b of $('patterns').children) b.setAttribute('aria-pressed', b.dataset.v === P.pattern);
+  for (const r of document.querySelectorAll('[data-pat]')) r.classList.toggle('hide', P.pattern === 'none');
+  const lp = P.pattern === 'lowpoly', ds = document.querySelector('input[data-k=patternDepth]');
+  $('patDepthL').textContent = lp ? 'Roughness' : 'Depth';
+  ds.min = lp ? 0 : -6; ds.value = P.patternDepth;
+  ds.nextElementSibling.textContent = (lp || P.patternDepth <= 0 ? '' : '+') + P.patternDepth.toFixed(1) + ' mm';
+  ds.title = lp ? 'Random unevenness of the facet corners' : 'Positive: pyramids stick out. Negative: sunk in.';
+  const flat = P.pattern !== 'none';   // flat facets show crisp edges
+  if (mat.flatShading !== flat) for (const m of [mat, plainMat, innerMat]) { m.flatShading = flat; m.needsUpdate = true; }
   for (const b of $('shapes').children) {
     b.setAttribute('aria-pressed', b.dataset.shape === P.shape);
     b.innerHTML = shapeIcon({ ...P, shape: b.dataset.shape }) + b.dataset.shape;
@@ -441,7 +510,7 @@ $('safe').onclick = () => { P.safe = P.safe ? 0 : 1; changed(); };
 $('rand').onclick = () => {
   undo.push(structuredClone(P));
   if (undo.length > 50) undo.shift();
-  P = randomParams({ height: P.height, diameter: P.diameter, safe: P.safe, overhang: P.overhang, lineWidth: P.lineWidth, layerHeight: P.layerHeight });
+  P = randomParams({ mode: P.mode, height: P.height, diameter: P.diameter, safe: P.safe, overhang: P.overhang, lineWidth: P.lineWidth, layerHeight: P.layerHeight });
   changed();
 };
 $('back').onclick = () => { if (undo.length) { P = undo.pop(); changed(true); } };
