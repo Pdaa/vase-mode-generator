@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.10.0 — 2026-12-13
+- Profile preset buttons removed; the outline is shaped in the profile editor only (vase and bowl mode still start from their own outline).
+- New layout that fits a 1920 × 1080 screen without scrolling: shape and print settings on the left, the preview in the middle, surface settings (ridges, pattern, twist, bands, wobble) on the right. Tighter spacing, labels on one line. Smaller screens get two columns, phones one.
+
 ## v1.9.0 — 2026-12-13
 - Profile editor: the four middle points can now be dragged up and down too, to set the height of each point (sharp shoulders, low bellies, tall necks). The bottom and top points stay at the bottom and top. Presets put the points back at even heights. Point heights are part of the share link.
 - Randomize sometimes moves the point heights a little.

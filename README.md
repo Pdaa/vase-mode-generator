@@ -7,7 +7,7 @@ Design vases and bowls for 3D printing and download them as STL.
 ## How to use it
 
 1. Pick **vase** or **bowl**, and set the height, width and wall.
-2. Choose a **profile** (the outline), or drag the points in the profile editor.
+2. Shape the outline in the **profile** editor: drag the points sideways for width, and up or down for height.
 3. Shape the sides with **cross-section**, **ridges**, **pattern** (square, triangle, hex or low-poly), **twist**, **bands** and **wobble**.
 4. Or press **Randomize** for a new design. **Back** goes to the previous one.
 5. Press **Download STL**.
