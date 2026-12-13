@@ -20,6 +20,10 @@ Design vases for 3D printing in vase mode (spiralize outer contour) and export a
 10. **Print check**: size, narrowest radius, steepest overhang, the share of the wall over your overhang limit (white in the preview), an estimated weight for your line width, and the STL size.
 11. **Download STL**: a closed, outward-facing solid with a flat bottom and top. The slicer removes the top and infill in vase mode.
 
+## Visitor counter
+
+The line under the stats counts visitors with the free countapi.mileshilliard.com service (key `pdaa-vase-mode-generator-visitors`; the count is public). Each browser is counted once; after that it only reads the number. If the service is down, the line stays empty.
+
 ## How the geometry stays safe
 
 Each layer's cross-section is a polar curve r(θ) around the axis. Each layer is star-shaped from the centre, so the wall can never cross itself. Every radius is at least 2 mm. Every layer is sampled along the same rays from the axis (twist turns the shape, not the rays), so the triangles between layers stand straight up. In safe mode each point may stick out at most layer-step × tan(max overhang) beyond the point below it, and move at most half a line width per printed layer either way, so no triangle can lean further. `tests/test_mesh.mjs` builds every preset with every cross-section, plus 150 random and three extreme designs. It checks that each mesh is closed and consistently oriented, with positive volume, the right height and finite vertices; that safe designs stay within the max overhang and the half-line-width layer shift; and that the STL stays under 60 MB.

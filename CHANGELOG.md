@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.5.0 — 2026-12-13
+- Visitor counter under the stats, same as the Spiral Ornament Maker (countapi.mileshilliard.com, public count; each browser counted once).
+
 ## v1.4.0 — 2026-12-13
 - Safe mode now also stops gaps going upwards: no layer may shift sideways more than half a line width from the layer below, inwards or outwards. Steep inward steps are filled in, and the app says by how much.
 - Line width and layer height are part of the design (Print check), because they set how steep the wall may be.

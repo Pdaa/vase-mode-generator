@@ -62,10 +62,12 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .dl::before{content:"[ "}.dl::after{content:" ]"}
 .rand{border-color:var(--acc)}
 .stats{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums;line-height:1.7}
+.visits{margin-top:10px;font-size:12px}
+.visits:not(:empty)::before{content:"$ visitors: ";color:var(--mute)}
 .stats b{color:var(--ink);font-weight:400}
 </style>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=1.4.0" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=1.5.0" } }
 </script>
 </head>
 <body>
@@ -134,15 +136,16 @@ input[type=range]{width:100%;accent-color:var(--acc)}
   </div>
   <div class="stats" id="stats"></div>
   <div class="stats" id="warns"></div>
+  <div class="stats visits" id="visits"></div>
 </section>
 </main>
 
 <script type="module">
 import * as THREE from 'three';
-import { OrbitControls } from './vendor/OrbitControls.js?v=1.4.0';
-import { PRESETS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams } from './vase.js?v=1.4.0';
+import { OrbitControls } from './vendor/OrbitControls.js?v=1.5.0';
+import { PRESETS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams } from './vase.js?v=1.5.0';
 
-const APP_VERSION = '1.4.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
+const APP_VERSION = '1.5.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
 const $ = id => document.getElementById(id);
 $('ver').textContent = 'v' + APP_VERSION;
 
@@ -460,6 +463,18 @@ $('dl').onclick = () => {
     $('dl').textContent = 'Download STL';
   }, 30);
 };
+
+/* Visitor counter, same as the Spiral Ornament Maker (countapi.mileshilliard.com: free, no account; the count is public).
+   Each browser is counted once; after that it only reads the number. If the service is down, the line stays empty. */
+(function visitors() {
+  const API = 'https://countapi.mileshilliard.com/api/v1/', KEY = 'pdaa-vase-mode-generator-visitors';
+  let seen = false; try { seen = localStorage.getItem('vaseVisitor') === '1'; } catch (e) {}
+  fetch(API + (seen ? 'get' : 'hit') + '/' + KEY).then(r => r.ok ? r.json() : null).then(j => {
+    const n = j && parseInt(j.value, 10); if (!(n > 0)) return;
+    if (!seen) { try { localStorage.setItem('vaseVisitor', '1'); } catch (e) {} }
+    $('visits').textContent = n.toLocaleString('en-US');
+  }).catch(() => {});
+})();
 
 resize();
 changed(true);
