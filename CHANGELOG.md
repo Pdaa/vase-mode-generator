@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.11.0 — 2026-12-13
+- The stats and warnings sit behind a closed "info" line under the buttons; click it to open. The line shows how many warnings there are. The preview is taller.
+
 ## v1.10.0 — 2026-12-13
 - Profile preset buttons removed; the outline is shaped in the profile editor only (vase and bowl mode still start from their own outline).
 - New layout that fits a 1920 × 1080 screen without scrolling: shape and print settings on the left, the preview in the middle, surface settings (ridges, pattern, twist, bands, wobble) on the right. Tighter spacing, labels on one line. Smaller screens get two columns, phones one.

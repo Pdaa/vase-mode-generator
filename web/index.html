@@ -55,7 +55,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .warn{color:var(--ink);font-weight:700}
 .warn::before{content:"!! "}
 /* stage */
-.stage{position:relative;background:#000;border:1px solid var(--line);height:max(420px,calc(100vh - 270px));width:100%;overflow:hidden}
+.stage{position:relative;background:#000;border:1px solid var(--line);height:max(420px,calc(100vh - 175px));width:100%;overflow:hidden}
 @media(max-width:860px){.stage{height:auto;aspect-ratio:4/3}}
 .stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .legend{position:absolute;right:14px;top:10px;font-size:13px;color:var(--mute);pointer-events:none}
@@ -68,9 +68,15 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .visits{margin-top:4px;font-size:12px}
 .visits:not(:empty)::before{content:"$ visitors: ";color:var(--mute)}
 .stats b{color:var(--ink);font-weight:400}
+.info summary{cursor:pointer;color:var(--mute);font-size:13px;list-style:none;display:inline-block}
+.info summary::-webkit-details-marker{display:none}
+.info summary::before{content:"▸ ";color:var(--ink)}
+.info[open] summary::before{content:"▾ "}
+.info summary:hover{color:var(--ink)}
+#infoWarn{color:var(--ink);font-weight:700}
 </style>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=1.10.0" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=1.11.0" } }
 </script>
 </head>
 <body>
@@ -120,8 +126,10 @@ input[type=range]{width:100%;accent-color:var(--acc)}
     <button class="btn" id="link">Copy link</button>
     <button class="btn dl" id="dl">Download STL</button>
   </div>
-  <div class="stats" id="stats"></div>
-  <div class="stats" id="warns"></div>
+  <details class="info" id="info"><summary>info <span id="infoWarn"></span></summary>
+    <div class="stats" id="stats"></div>
+    <div class="stats" id="warns"></div>
+  </details>
   <div class="stats visits" id="visits"></div>
 </section>
 <section class="panel ctl right" aria-label="Surface settings">
@@ -156,10 +164,10 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 
 <script type="module">
 import * as THREE from 'three';
-import { OrbitControls } from './vendor/OrbitControls.js?v=1.10.0';
-import { UNIFORM_T, MIN_T_GAP, profileHeights, PRESETS, MODES, PATTERNS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams, innerGrid, floorOf } from './vase.js?v=1.10.0';
+import { OrbitControls } from './vendor/OrbitControls.js?v=1.11.0';
+import { UNIFORM_T, MIN_T_GAP, profileHeights, PRESETS, MODES, PATTERNS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams, innerGrid, floorOf } from './vase.js?v=1.11.0';
 
-const APP_VERSION = '1.10.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
+const APP_VERSION = '1.11.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
 const $ = id => document.getElementById(id);
 $('ver').textContent = 'v' + APP_VERSION;
 
@@ -498,6 +506,7 @@ function stats() {
   if (a.minR < 6) w.push('Very narrow neck: print slowly, or widen the top of the profile.');
   if (Math.max(a.width, a.depth) > 250 || a.height > 300) w.push('Larger than most print beds (around 250 mm).');
   $('warns').innerHTML = w.map(s => `<div class="warn">${s}</div>`).join('');
+  $('infoWarn').textContent = w.length ? `!! ${w.length} warning${w.length > 1 ? 's' : ''}` : '';
 }
 
 /* ---------- update ---------- */
