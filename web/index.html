@@ -59,7 +59,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 @media(max-width:860px){.stage{height:auto;aspect-ratio:4/3}}
 .stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .legend{position:absolute;right:14px;top:10px;font-size:13px;color:var(--mute);pointer-events:none}
-.legend i{display:inline-block;width:10px;height:10px;background:#eaffef;box-shadow:var(--glow);margin-right:6px;vertical-align:-1px}
+.legend i{display:inline-block;width:10px;height:10px;background:#b040ff;box-shadow:0 0 6px rgba(176,64,255,.6);margin-right:6px;vertical-align:-1px}
 .bar{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:10px 0 6px}
 .dl{background:var(--acc);color:#000;border-color:var(--acc);font-weight:700;padding:10px 18px;text-shadow:none;box-shadow:var(--glow)}
 .dl::before{content:"[ "}.dl::after{content:" ]"}
@@ -76,7 +76,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 #infoWarn{color:var(--ink);font-weight:700}
 </style>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=1.12.0" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=1.13.0" } }
 </script>
 </head>
 <body>
@@ -112,7 +112,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
     <div class="row"><span>Line width</span><input type="range" data-k="lineWidth" min="0.3" max="1.2" step="0.05" data-u="mm2"><output></output></div>
     <div class="row"><span>Layer height</span><input type="range" data-k="layerHeight" min="0.08" max="0.4" step="0.02" data-u="mm2"><output></output></div>
     <div class="row"><span>Max overhang</span><input type="range" data-k="overhang" min="25" max="70" step="1" data-u="°"><output></output></div>
-    <label class="chk"><input type="checkbox" id="showOver" checked> Show overhangs in white</label>
+    <label class="chk"><input type="checkbox" id="showOver" checked> Show overhangs in purple</label>
   </div>
 </section>
 <section class="stagecol">
@@ -174,10 +174,10 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 
 <script type="module">
 import * as THREE from 'three';
-import { OrbitControls } from './vendor/OrbitControls.js?v=1.12.0';
-import { UNIFORM_T, MIN_T_GAP, profileHeights, PRESETS, MODES, PATTERNS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams, innerGrid, floorOf, wallOf, buildVoronoi, VORONOI_MIN_WALL } from './vase.js?v=1.12.0';
+import { OrbitControls } from './vendor/OrbitControls.js?v=1.13.0';
+import { UNIFORM_T, MIN_T_GAP, profileHeights, PRESETS, MODES, PATTERNS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams, innerGrid, floorOf, wallOf, buildVoronoi, VORONOI_MIN_WALL } from './vase.js?v=1.13.0';
 
-const APP_VERSION = '1.12.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
+const APP_VERSION = '1.13.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
 const $ = id => document.getElementById(id);
 $('ver').textContent = 'v' + APP_VERSION;
 
@@ -411,7 +411,7 @@ function buildPlate(size) {
 }
 
 const turn = new THREE.Group(); scene.add(turn);
-// outside: green with overhangs in white; inside and bottom: plain green
+// outside: green with overhangs in purple; inside and bottom: plain green
 const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.08, side: THREE.FrontSide, vertexColors: true });
 const plainMat = new THREE.MeshStandardMaterial({ color: 0x39ff6a, roughness: 0.42, metalness: 0.08, side: THREE.DoubleSide });
 const innerMat = new THREE.MeshStandardMaterial({ color: 0x39ff6a, roughness: 0.42, metalness: 0.08, side: THREE.BackSide });
@@ -472,7 +472,7 @@ function rebuildMesh() {
   colourise();
 }
 function colourise() {
-  const base = new THREE.Color(INK), red = new THREE.Color(0xeaffef);
+  const base = new THREE.Color(INK), red = new THREE.Color(0xb040ff);
   plainMat.color.copy(base); innerMat.color.copy(base).multiplyScalar(0.8);
   const lim = Math.sin(P.overhang * Math.PI / 180), show = $('showOver').checked;
   for (const m of [sideMesh, voroMesh]) {
@@ -532,7 +532,7 @@ function stats() {
   if (P.safe && lastGrid.trimmed > 0.05) w.push(`Safe mode: trimmed the shape by up to ${lastGrid.trimmed.toFixed(1)} mm so it leans out at most ${Math.min(olim, maxLean(P)).toFixed(0)}°.`);
   if (P.safe && lastGrid.filled > 0.05) w.push(`Safe mode: filled in steep inward steps by up to ${lastGrid.filled.toFixed(1)} mm so every layer rests on the one below.`);
   if (!P.safe && a.layerShift > MAX_SHIFT * lw * 1.01) w.push(`Gaps likely: a layer shifts ${a.layerShift.toFixed(2)} mm sideways, more than half the ${lw.toFixed(2)} mm line. Turn on safe mode.`);
-  if (a.overhangShare > 0.02) w.push(`Steep overhangs (white) on ${(a.overhangShare * 100).toFixed(0)}% of the wall may sag or curl.`);
+  if (a.overhangShare > 0.02) w.push(`Steep overhangs (purple) on ${(a.overhangShare * 100).toFixed(0)}% of the wall may sag or curl.`);
   if (P.ridges > 0 && P.ridgeDepth > 0) {
     const pitch = 2 * Math.PI * a.minR / P.ridges;
     if (pitch < 4 * lw) w.push(`Ridges are only ${pitch.toFixed(1)} mm apart at the narrowest point; they will blur at ${lw.toFixed(2)} mm walls.`);
