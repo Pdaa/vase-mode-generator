@@ -30,8 +30,13 @@ export const DEFAULTS = {
   twist: 90, twistMode: 'linear',
   bandAmp: 0, bands: 4, bandSpiral: 0,
   wobble: 0, seed: 1,
-  safe: 1, overhang: 45,      // safe mode: no part of the wall leans out more than `overhang` degrees
+  safe: 1, overhang: 45,      // safe mode: no part of the wall leans out more than `overhang` degrees,
+  lineWidth: 0.6, layerHeight: 0.2,  // and no layer shifts sideways more than half a line width from the one below
 };
+export const MAX_SHIFT = 0.5;   // share of the line width a layer may shift sideways and still sit on the one below
+/** Steepest lean from vertical (degrees, either way) at which consecutive layers still overlap. */
+export function maxLean(p) { return Math.atan(MAX_SHIFT * p.lineWidth / p.layerHeight) * 180 / Math.PI; }
+
 
 export const MIN_R = 2;           // mm, smallest radius anywhere
 const TAU = Math.PI * 2;
@@ -221,29 +226,38 @@ export function resolution(p, fine) {
 /** Side surface grid: (L+1) rings of N points, ring j at z = j/L * height.
  *  Every ring is sampled along the same N rays from the axis; twist turns the shape, not the rays,
  *  so the wall's triangles always stand straight up between two rings (no shearing on strong twist).
- *  Safe mode, bottom to top: a point may stick out at most height-step × tan(overhang) beyond the
- *  point below it on the same ray. A triangle between two rings then can't lean out more than that. */
+ *  Safe mode, bottom to top, per point and the point below it on the same ray:
+ *  - outwards it may stick out at most step × tan(min(overhang, lean limit)): no overhang beyond the limit;
+ *  - inwards it may pull in at most step × tan(lean limit): every printed layer still rests on at least
+ *    half a line width of the layer below, so no gaps open up going upwards.
+ *  A triangle between two rings then can't lean (either way) more than these limits. */
 export function buildGrid(p, N, L) {
   const rf = radiusFn(p);
   const R = p.diameter / 2;
   const pos = new Float32Array((L + 1) * N * 3);
   const cosT = new Float64Array(N), sinT = new Float64Array(N);
   for (let i = 0; i < N; i++) { cosT[i] = Math.cos(TAU * i / N); sinT[i] = Math.sin(TAU * i / N); }
-  const step = p.safe ? Math.tan((Math.min(Math.max(p.overhang, 10), 80) - 0.5) * Math.PI / 180) * p.height / L : Infinity;
+  const dz = p.height / L, rad = d => (d - 0.5) * Math.PI / 180;
+  const lean = maxLean(p);
+  const out = p.safe ? Math.tan(rad(Math.min(Math.min(Math.max(p.overhang, 10), 80), lean))) * dz : Infinity;
+  const inn = p.safe ? Math.tan(rad(lean)) * dz : Infinity;
   const prev = new Float64Array(N);
-  let trimmed = 0, o = 0;
+  let trimmed = 0, filled = 0, o = 0;
   for (let j = 0; j <= L; j++) {
     const t = j / L, z = t * p.height;
     const tw = twistAt(p, t);
     const base = R * profileAt(p.profile, t);
     for (let i = 0; i < N; i++) {
       let r = rf(t, TAU * i / N - tw, base);
-      if (j > 0 && r > prev[i] + step) { trimmed = Math.max(trimmed, r - prev[i] - step); r = prev[i] + step; }
+      if (j > 0) {
+        if (r > prev[i] + out) { trimmed = Math.max(trimmed, r - prev[i] - out); r = prev[i] + out; }
+        else if (r < prev[i] - inn) { filled = Math.max(filled, prev[i] - inn - r); r = prev[i] - inn; }
+      }
       prev[i] = r;
       pos[o++] = r * cosT[i]; pos[o++] = r * sinT[i]; pos[o++] = z;
     }
   }
-  return { pos, N, L, trimmed };
+  return { pos, N, L, trimmed, filled };
 }
 
 /** Triangle indices of the side wall (outward facing), wrapping around. */
@@ -313,7 +327,7 @@ export function analyze(p, grid, limitDeg = 45) {
     const r = Math.hypot(x, y); if (r < minR) minR = r;
   }
   const lim = Math.sin(limitDeg * Math.PI / 180);
-  let area = 0, overArea = 0, worst = 0;
+  let area = 0, overArea = 0, worst = 0, steep = 0;
   const idx = sideIndex(N, L);
   for (let f = 0; f < idx.length; f += 3) {
     const a = idx[f] * 3, b = idx[f + 1] * 3, c = idx[f + 2] * 3;
@@ -323,6 +337,7 @@ export function analyze(p, grid, limitDeg = 45) {
     const l = Math.hypot(nx, ny, nz); if (!l) continue;
     const A = l / 2; area += A;
     const down = -nz / l;                      // sine of overhang angle from vertical
+    if (Math.abs(nz / l) > steep) steep = Math.abs(nz / l);   // lean either way
     if (down > worst) worst = down;
     if (down > lim) overArea += A;
   }
@@ -334,6 +349,8 @@ export function analyze(p, grid, limitDeg = 45) {
     sideArea: area, bottomArea: Math.abs(bot) / 2,
     overhangMax: Math.asin(Math.min(worst, 1)) * 180 / Math.PI,
     overhangShare: area ? overArea / area : 0,
+    leanMax: Math.asin(Math.min(steep, 1)) * 180 / Math.PI,
+    layerShift: p.layerHeight * Math.tan(Math.min(Math.asin(Math.min(steep, 1)), 1.5607)),   // mm per printed layer
   };
 }
 
@@ -344,7 +361,7 @@ export function randomParams(keep, rnd = Math.random) {
   const names = Object.keys(PRESETS);
   const base = PRESETS[pick(names)];
   const profile = base.map(v => +Math.min(1, Math.max(0.25, v + between(-0.1, 0.1))).toFixed(3));
-  const p = { ...DEFAULTS, height: keep.height, diameter: keep.diameter, profile, safe: keep.safe ?? 1, overhang: keep.overhang ?? 45 };
+  const p = { ...DEFAULTS, height: keep.height, diameter: keep.diameter, profile, safe: keep.safe ?? 1, overhang: keep.overhang ?? 45, lineWidth: keep.lineWidth ?? 0.6, layerHeight: keep.layerHeight ?? 0.2 };
   p.shape = pick(['circle', 'circle', 'polygon', 'polygon', 'star', 'flower', 'oval']);
   p.sides = between(3, 10, 1); p.points = between(4, 10, 1); p.starDepth = +between(0.12, 0.4).toFixed(2);
   p.petals = between(3, 10, 1); p.petalDepth = +between(0.1, 0.35).toFixed(2);

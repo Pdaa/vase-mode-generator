@@ -1,6 +1,6 @@
 // Checks that every exported solid is a clean, watertight, outward-facing mesh with the right size.
 // Runs every preset with every cross-section, then random designs. `node tests/test_mesh.mjs` (RANDOM=500 for more).
-import { PRESETS, SHAPES, DEFAULTS, buildSolid, toSTL, randomParams, mulberry32, analyze, buildGrid, resolution } from '../web/vase.js';
+import { MAX_SHIFT, PRESETS, SHAPES, DEFAULTS, buildSolid, toSTL, randomParams, mulberry32, analyze, buildGrid, resolution } from '../web/vase.js';
 import { readFileSync } from 'node:fs';
 
 let fails = 0, count = 0;
@@ -57,6 +57,7 @@ function check(name, p) {
   if (p.safe) {
     const fa = analyze(p, { pos, N, L }, p.overhang);
     if (fa.overhangMax > p.overhang + 0.05) return fail(name, `safe mode overhang ${fa.overhangMax.toFixed(2)}° > ${p.overhang}°`);
+    if (fa.layerShift > MAX_SHIFT * p.lineWidth * 1.01) return fail(name, `safe mode layer shift ${fa.layerShift.toFixed(3)} mm > ${(MAX_SHIFT * p.lineWidth).toFixed(3)} mm`);
   }
 }
 
@@ -67,7 +68,7 @@ for (const [pre, profile] of Object.entries(PRESETS))
 const rnd = mulberry32(12345);
 const n = +(process.env.RANDOM || 150);
 for (let i = 0; i < n; i++) {
-  const keep = { height: 40 + Math.round(rnd() * 260), diameter: 30 + Math.round(rnd() * 220), safe: i % 3 ? 1 : 0, overhang: 30 + Math.round(rnd() * 40) };
+  const keep = { height: 40 + Math.round(rnd() * 260), diameter: 30 + Math.round(rnd() * 220), safe: i % 3 ? 1 : 0, overhang: 30 + Math.round(rnd() * 40), lineWidth: [0.4, 0.5, 0.6, 0.8, 1.0][i % 5], layerHeight: [0.12, 0.2, 0.28, 0.32][i % 4] };
   check(`random#${i}`, randomParams(keep, rnd));
 }
 // extremes
