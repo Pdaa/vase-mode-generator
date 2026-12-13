@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vase Mode Generator</title>
+<meta name="description" content="Design vases for 3D printing in vase mode (spiralize outer contour) and export a watertight STL, right in the browser. Profile presets and a draggable profile, polygon, star, flower and oval cross-sections, ridges, twist, spiral bands, organic wobble, random designs and an overhang check.">
+<style>
+/* VOICE: an old amber-phosphor terminal, sister of the green Spiral Ornament Maker. Amber on black, monospace, square edges.
+   PICTURE: the live vase, turning on the build plate, in the chosen filament colour.
+   LAYOUT: controls column left, stage right; stacked below 860px. */
+:root{color-scheme:dark;--bg:#000;--panel:#080500;--line:#4d3300;--ink:#ffb000;--mute:#c98a00;--acc:#ffb000;--dim:#1a1100;--glow:0 0 6px rgba(255,176,0,.45)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono","Courier New",monospace;overflow-x:clip;text-shadow:var(--glow)}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:9;background:repeating-linear-gradient(to bottom,rgba(0,0,0,0) 0 2px,rgba(0,0,0,.22) 2px 3px)}
+h1,h2{font-family:inherit;font-weight:700;margin:0}
+::selection{background:var(--acc);color:#000}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.top{padding:22px max(4vw,16px) 6px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline}
+.top h1{font-size:clamp(22px,2.8vw,32px);line-height:1.1;letter-spacing:.02em}
+.top h1::before{content:"> ";color:var(--mute)}
+.cursor{display:inline-block;width:.6em;height:1em;margin-left:.15em;vertical-align:-.12em;background:var(--ink);box-shadow:var(--glow);animation:blink 1.06s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.top p{margin:0;color:var(--mute);max-width:70ch}
+.ver{font-size:13px;color:var(--mute)}
+.app{display:grid;grid-template-columns:350px minmax(0,1fr);gap:20px;padding:14px max(4vw,16px) 40px;max-width:1500px}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}.stagecol{order:-1}}
+.panel{background:var(--panel);border:1px solid var(--line);padding:16px}
+.ctl{display:grid;gap:18px;align-content:start}
+.grp h2{font-size:13px;margin-bottom:8px;text-transform:uppercase;letter-spacing:.08em}
+.grp h2::before{content:"## ";color:var(--mute)}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button,.btn{font:inherit;font-size:13px;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:0;padding:8px 11px;min-height:38px;cursor:pointer;text-shadow:inherit}
+.seg button:hover,.btn:hover,.icons button:hover{border-color:var(--ink)}
+.seg button[aria-pressed=true],.icons button[aria-pressed=true],.btn[aria-pressed=true]{background:var(--acc);color:#000;border-color:var(--acc);font-weight:700;text-shadow:none;box-shadow:var(--glow)}
+.btn:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:grid;grid-template-columns:7.2em minmax(0,1fr) 4.2em;gap:8px;align-items:center;margin:5px 0;color:var(--mute)}
+.row output{text-align:right;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.chk{display:flex;gap:8px;align-items:center;color:var(--mute);margin:6px 0}
+.chk input{width:18px;height:18px;accent-color:var(--acc)}
+.note{font-size:13px;color:var(--mute);margin:6px 0 0}
+.hide{display:none!important}
+.icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:6px}
+.icons button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:0;text-shadow:inherit;cursor:pointer;display:grid;justify-items:center;gap:1px;padding:5px 2px 4px;font-size:11px}
+.icons svg{width:30px;height:30px;display:block}
+.icons path{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linejoin:round;filter:drop-shadow(0 0 2px rgba(255,176,0,.6))}
+.icons button[aria-pressed=true] path{filter:none}
+.profwrap{display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px;align-items:start;margin-top:10px}
+#prof{width:120px;height:170px;border:1px solid var(--line);background:#000;touch-action:none;cursor:ew-resize;display:block}
+.warn{color:var(--ink);font-weight:700}
+.warn::before{content:"!! "}
+/* stage */
+.stage{position:relative;background:#000;border:1px solid var(--line);aspect-ratio:4/3;max-height:78vh;width:100%;overflow:hidden}
+@media(max-width:600px){.stage{aspect-ratio:1/1}}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:14px;top:10px;font-size:13px;color:var(--mute);pointer-events:none}
+.legend{position:absolute;right:14px;top:10px;font-size:13px;color:var(--mute);pointer-events:none}
+.legend i{display:inline-block;width:10px;height:10px;background:#ff3030;margin-right:6px;vertical-align:-1px}
+.bar{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;padding:12px 0}
+.dl{background:var(--acc);color:#000;border-color:var(--acc);font-weight:700;padding:10px 18px;text-shadow:none;box-shadow:var(--glow)}
+.dl::before{content:"[ "}.dl::after{content:" ]"}
+.dl:hover{background:#ffc640}
+.rand{border-color:var(--acc)}
+.sw{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.sw button{width:24px;height:24px;border:1px solid var(--line);padding:0;cursor:pointer;border-radius:0}
+.sw button[aria-pressed=true]{outline:2px solid var(--acc);outline-offset:2px}
+.sw input{width:30px;height:26px;padding:0;border:1px solid var(--line);background:none;cursor:pointer}
+.stats{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums;line-height:1.7}
+.stats b{color:var(--ink);font-weight:400}
+.tips{color:var(--mute);font-size:14px;max-width:80ch;margin-top:10px}
+.tips li{margin:4px 0}.tips ul{list-style:none;padding-left:1em}.tips li::before{content:"- "}.tips summary{cursor:pointer;color:var(--ink)}
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js?v=1.0.0" } }
+</script>
+</head>
+<body>
+<header class="top">
+  <h1>vase_mode_generator<span class="cursor" aria-hidden="true"></span></h1><span class="ver" id="ver"></span>
+  <p>Shape a vase, check it for overhangs and download a watertight STL for vase mode (spiralize outer contour).</p>
+</header>
+<main class="app">
+<section class="panel ctl" aria-label="Settings">
+  <div class="grp"><h2>Size</h2>
+    <div class="row"><span>Height</span><input type="range" data-k="height" min="30" max="300" step="1"><output></output></div>
+    <div class="row"><span>Width</span><input type="range" data-k="diameter" min="20" max="250" step="1"><output></output></div>
+  </div>
+  <div class="grp"><h2>Profile</h2>
+    <div class="icons" id="presets"></div>
+    <div class="profwrap">
+      <canvas id="prof" width="240" height="340" aria-label="Profile editor: drag the points sideways"></canvas>
+      <p class="note">Drag the points sideways to reshape the outline, bottom to top. Double-click a point to snap it to the one below.</p>
+    </div>
+  </div>
+  <div class="grp"><h2>Cross-section</h2>
+    <div class="icons" id="shapes"></div>
+    <div class="row" data-show="polygon"><span>Sides</span><input type="range" data-k="sides" min="3" max="12" step="1"><output></output></div>
+    <div class="row" data-show="star"><span>Points</span><input type="range" data-k="points" min="3" max="12" step="1"><output></output></div>
+    <div class="row" data-show="star"><span>Star depth</span><input type="range" data-k="starDepth" min="0.05" max="0.6" step="0.01" data-u="%"><output></output></div>
+    <div class="row" data-show="flower"><span>Petals</span><input type="range" data-k="petals" min="3" max="12" step="1"><output></output></div>
+    <div class="row" data-show="flower"><span>Petal depth</span><input type="range" data-k="petalDepth" min="0.05" max="0.5" step="0.01" data-u="%"><output></output></div>
+    <div class="row" data-show="oval"><span>Oval</span><input type="range" data-k="aspect" min="0.4" max="1" step="0.01" data-u="%"><output></output></div>
+    <div class="row" data-show="polygon star flower"><span>Rounding</span><input type="range" data-k="round" min="0" max="1" step="0.01" data-u="%"><output></output></div>
+  </div>
+  <div class="grp"><h2>Ridges</h2>
+    <div class="seg" id="ridgeStyle"></div>
+    <div class="row"><span>Count</span><input type="range" data-k="ridges" min="0" max="60" step="1"><output></output></div>
+    <div class="row"><span>Depth</span><input type="range" data-k="ridgeDepth" min="0" max="8" step="0.1" data-u="mm"><output></output></div>
+    <div class="row"><span>Taper</span><input type="range" data-k="ridgeTaper" min="-1" max="1" step="0.05" data-u="taper"><output></output></div>
+    <div class="row"><span>Ridge spiral</span><input type="range" data-k="ridgeTwist" min="-360" max="360" step="5" data-u="°"><output></output></div>
+  </div>
+  <div class="grp"><h2>Twist</h2>
+    <div class="seg" id="twistMode"></div>
+    <div class="row"><span>Twist</span><input type="range" data-k="twist" min="-720" max="720" step="5" data-u="°"><output></output></div>
+  </div>
+  <div class="grp"><h2>Bands</h2>
+    <div class="row"><span>Depth</span><input type="range" data-k="bandAmp" min="0" max="8" step="0.1" data-u="mm"><output></output></div>
+    <div class="row"><span>Count</span><input type="range" data-k="bands" min="1" max="20" step="1"><output></output></div>
+    <div class="row"><span>Spiral starts</span><input type="range" data-k="bandSpiral" min="-12" max="12" step="1"><output></output></div>
+    <p class="note">Horizontal rings. With spiral starts they become helical grooves.</p>
+  </div>
+  <div class="grp"><h2>Wobble</h2>
+    <div class="row"><span>Amount</span><input type="range" data-k="wobble" min="0" max="1" step="0.01" data-u="%"><output></output></div>
+    <div class="row"><span>Seed</span><input type="range" data-k="seed" min="1" max="9999" step="1"><output></output></div>
+  </div>
+  <div class="grp"><h2>Print check</h2>
+    <div class="row"><span>Line width</span><input type="range" id="lw" min="0.3" max="1.2" step="0.05" value="0.6"><output id="lwO"></output></div>
+    <div class="row"><span>Max overhang</span><input type="range" id="olim" min="30" max="70" step="1" value="45"><output id="olimO"></output></div>
+    <label class="chk"><input type="checkbox" id="showOver" checked> Show overhangs in red</label>
+  </div>
+</section>
+<section class="stagecol">
+  <div class="stage" id="stage"><canvas id="c3d"></canvas><span class="cap" id="cap">Preview · drag to orbit, scroll to zoom</span><span class="legend" id="legend"><i></i>overhang</span></div>
+  <div class="bar">
+    <button class="btn rand" id="rand">Randomize</button>
+    <button class="btn" id="back" disabled>Back</button>
+    <button class="btn" id="spin" aria-pressed="true">Turntable</button>
+    <div class="sw" id="sw" aria-label="Filament colour"></div>
+    <span style="flex:1"></span>
+    <button class="btn" id="link">Copy link</button>
+    <button class="btn dl" id="dl">Download STL</button>
+  </div>
+  <div class="stats" id="stats"></div>
+  <div class="stats" id="warns"></div>
+  <details class="tips" open><summary>Vase mode tips</summary>
+    <ul>
+      <li>Slicer: Cura "Spiralize Outer Contour", PrusaSlicer "Spiral vase", Bambu/Orca "Spiral vase". The STL is a closed solid; the slicer removes the top and infill.</li>
+      <li>Walls are one line thick, so a wider line makes a stronger vase: 0.6-0.8 mm with a 0.4 mm nozzle, 1.0-1.2 mm with a 0.6 mm nozzle. Set the same width under Print check for the weight estimate.</li>
+      <li>Bottom: 3-5 solid layers. Layer height 0.2-0.3 mm. Slow down a little for tall, narrow vases.</li>
+      <li>Red areas lean outwards more than the max overhang; keep them small, or lower the twist, ridge depth or the change in width there.</li>
+      <li>Ridges much closer together than about 4 line widths blur together. Sharp inward corners get rounded by the nozzle.</li>
+      <li>Watertight vases: use a wide line, slightly higher flow (around 105%) and a temperature at the top of the filament range.</li>
+    </ul>
+  </details>
+</section>
+</main>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from './vendor/OrbitControls.js?v=1.0.0';
+import { PRESETS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams } from './vase.js?v=1.0.0';
+
+const APP_VERSION = '1.0.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
+const $ = id => document.getElementById(id);
+$('ver').textContent = 'v' + APP_VERSION;
+
+/* ---------- state + URL ---------- */
+let P = structuredClone(DEFAULTS);
+const undo = [];
+
+function encode(p) {
+  const q = new URLSearchParams();
+  for (const k of Object.keys(DEFAULTS)) q.set(k, Array.isArray(p[k]) ? p[k].map(v => +v.toFixed(3)).join(',') : p[k]);
+  return q.toString();
+}
+function decode(s) {
+  const q = new URLSearchParams(s), p = structuredClone(DEFAULTS);
+  for (const k of Object.keys(DEFAULTS)) {
+    if (!q.has(k)) continue;
+    const v = q.get(k), d = DEFAULTS[k];
+    if (Array.isArray(d)) { const a = v.split(',').map(Number); if (a.length === d.length && a.every(x => x > 0 && x <= 1.5)) p[k] = a; }
+    else if (typeof d === 'number') { const n = Number(v); if (Number.isFinite(n)) p[k] = n; }
+    else if ([SHAPES, RIDGE_STYLES, TWIST_MODES].some(list => list.includes(v))) p[k] = v;
+  }
+  return p;
+}
+if (location.hash.length > 1) P = decode(location.hash.slice(1));
+
+/* ---------- icons ---------- */
+function profileIcon(pts) {
+  const n = 24; let right = '', left = '';
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, x = 15 + 12 * profileAt(pts, t), y = 28 - 26 * t;
+    right += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
+    left = 'L' + (30 - x).toFixed(1) + ' ' + y.toFixed(1) + left;
+  }
+  return `<svg viewBox="0 0 30 30"><path d="${right}${left.replace(/^L/, 'M')}"/><path d="M${(30 - 15 - 12 * profileAt(pts, 0)).toFixed(1)} 28H${(15 + 12 * profileAt(pts, 0)).toFixed(1)}"/></svg>`;
+}
+function shapeIcon(p) {
+  const tab = shapeTable(p); let d = '';
+  for (let i = 0; i <= 96; i++) {
+    const th = Math.PI * 2 * i / 96, r = 13 * tab[Math.floor(i / 96 * tab.length) % tab.length];
+    d += (i ? 'L' : 'M') + (15 + r * Math.cos(th)).toFixed(1) + ' ' + (15 - r * Math.sin(th)).toFixed(1);
+  }
+  return `<svg viewBox="0 0 30 30"><path d="${d}Z"/></svg>`;
+}
+
+function samePts(a, b) { return a.every((v, i) => Math.abs(v - b[i]) < 1e-3); }
+
+function buildButtons() {
+  $('presets').innerHTML = '';
+  for (const [name, pts] of Object.entries(PRESETS)) {
+    const b = document.createElement('button');
+    b.innerHTML = profileIcon(pts) + name; b.dataset.preset = name; b.title = name;
+    b.onclick = () => { P.profile = pts.slice(); changed(); };
+    $('presets').append(b);
+  }
+  $('shapes').innerHTML = '';
+  for (const s of SHAPES) {
+    const b = document.createElement('button');
+    b.dataset.shape = s;
+    b.onclick = () => { P.shape = s; changed(); };
+    $('shapes').append(b);
+  }
+  for (const [id, list] of [['ridgeStyle', RIDGE_STYLES], ['twistMode', TWIST_MODES]]) {
+    $(id).innerHTML = '';
+    for (const v of list) {
+      const b = document.createElement('button'); b.textContent = v; b.dataset.v = v;
+      b.onclick = () => { P[id] = v; changed(); };
+      $(id).append(b);
+    }
+  }
+}
+buildButtons();
+
+/* ---------- sliders ---------- */
+const sliders = [...document.querySelectorAll('input[data-k]')];
+function fmt(k, v, u) {
+  if (u === '%') return Math.round(v * 100) + '%';
+  if (u === 'mm') return v.toFixed(1) + ' mm';
+  if (u === '°') return v + '°';
+  if (u === 'taper') return v === 0 ? 'none' : (v > 0 ? 'base ' : 'top ') + Math.round(Math.abs(v) * 100) + '%';
+  if (k === 'height' || k === 'diameter') return v + ' mm';
+  return String(v);
+}
+for (const s of sliders) {
+  s.addEventListener('input', () => {
+    const k = s.dataset.k; P[k] = +s.value;
+    s.nextElementSibling.textContent = fmt(k, P[k], s.dataset.u);
+    changed(k === 'height' || k === 'diameter');
+  });
+}
+for (const id of ['lw', 'olim']) $(id).addEventListener('input', () => changed());
+$('showOver').addEventListener('change', () => changed());
+
+function syncUI() {
+  for (const s of sliders) { s.value = P[s.dataset.k]; s.nextElementSibling.textContent = fmt(s.dataset.k, P[s.dataset.k], s.dataset.u); }
+  $('lwO').textContent = (+$('lw').value).toFixed(2) + ' mm';
+  $('olimO').textContent = $('olim').value + '°';
+  for (const b of $('presets').children) b.setAttribute('aria-pressed', samePts(PRESETS[b.dataset.preset], P.profile));
+  for (const b of $('shapes').children) {
+    b.setAttribute('aria-pressed', b.dataset.shape === P.shape);
+    b.innerHTML = shapeIcon({ ...P, shape: b.dataset.shape }) + b.dataset.shape;
+  }
+  for (const id of ['ridgeStyle', 'twistMode']) for (const b of $(id).children) b.setAttribute('aria-pressed', b.dataset.v === P[id]);
+  for (const r of document.querySelectorAll('[data-show]')) r.classList.toggle('hide', !r.dataset.show.split(' ').includes(P.shape));
+  $('back').disabled = !undo.length;
+  $('legend').classList.toggle('hide', !$('showOver').checked);
+  drawProfile();
+}
+
+/* ---------- profile editor ---------- */
+const pc = $('prof'), pctx = pc.getContext('2d');
+const PAD = 22;
+function profXY(i, v) {
+  const w = pc.width, h = pc.height, n = P.profile.length - 1;
+  return [w / 2 + (v * (w / 2 - 14)), h - PAD - (h - 2 * PAD) * i / n];
+}
+function drawProfile() {
+  const w = pc.width, h = pc.height, ink = '#ffb000';
+  pctx.clearRect(0, 0, w, h);
+  pctx.strokeStyle = '#4d3300'; pctx.lineWidth = 1; pctx.setLineDash([4, 4]);
+  pctx.beginPath(); pctx.moveTo(w / 2, 8); pctx.lineTo(w / 2, h - 8); pctx.stroke(); pctx.setLineDash([]);
+  pctx.strokeStyle = ink; pctx.lineWidth = 3; pctx.shadowColor = 'rgba(255,176,0,.6)'; pctx.shadowBlur = 6;
+  for (const side of [1, -1]) {
+    pctx.beginPath();
+    for (let k = 0; k <= 80; k++) {
+      const t = k / 80, v = profileAt(P.profile, t);
+      const x = w / 2 + side * v * (w / 2 - 14), y = h - PAD - (h - 2 * PAD) * t;
+      k ? pctx.lineTo(x, y) : pctx.moveTo(x, y);
+    }
+    pctx.stroke();
+  }
+  pctx.beginPath(); pctx.moveTo(w / 2 - profileAt(P.profile, 0) * (w / 2 - 14), h - PAD); pctx.lineTo(w / 2 + profileAt(P.profile, 0) * (w / 2 - 14), h - PAD); pctx.stroke();
+  pctx.shadowBlur = 0;
+  P.profile.forEach((v, i) => {
+    const [x, y] = profXY(i, v);
+    pctx.fillStyle = i === drag ? '#fff' : ink;
+    pctx.fillRect(x - 7, y - 7, 14, 14);
+  });
+}
+let drag = -1;
+function pointerPos(e) { const r = pc.getBoundingClientRect(); return [(e.clientX - r.left) * pc.width / r.width, (e.clientY - r.top) * pc.height / r.height]; }
+function nearest(x, y) {
+  let best = -1, bd = 1e9;
+  P.profile.forEach((v, i) => { const [px, py] = profXY(i, v); const d = Math.hypot(px - x, (py - y) * 1.2); if (d < bd) { bd = d; best = i; } });
+  return bd < 60 ? best : -1;
+}
+pc.addEventListener('pointerdown', e => { const [x, y] = pointerPos(e); drag = nearest(x, y); if (drag >= 0) { pc.setPointerCapture(e.pointerId); move(e); } });
+function move(e) {
+  if (drag < 0) return;
+  const [x] = pointerPos(e);
+  P.profile[drag] = Math.min(1, Math.max(0.15, (x - pc.width / 2) / (pc.width / 2 - 14)));
+  changed();
+}
+pc.addEventListener('pointermove', move);
+pc.addEventListener('pointerup', () => { drag = -1; drawProfile(); });
+pc.addEventListener('dblclick', e => { const [x, y] = pointerPos(e); const i = nearest(x, y); if (i > 0) { P.profile[i] = P.profile[i - 1]; changed(); } });
+
+/* ---------- 3D ---------- */
+const canvas = $('c3d');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000000);
+const camera = new THREE.PerspectiveCamera(35, 1, 1, 5000);
+camera.up.set(0, 0, 1);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xfff4e0, 0x201000, 1.4));
+const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(250, -300, 400); scene.add(key);
+const rim = new THREE.DirectionalLight(0xffc070, 1.2); rim.position.set(-300, 300, 200); scene.add(rim);
+
+const plate = new THREE.Group(); scene.add(plate);
+function buildPlate(size) {
+  plate.clear();
+  const s = Math.ceil(size / 20) * 20 + 40;
+  const grid = new THREE.GridHelper(s, s / 10, 0x6b4800, 0x2a1c00);
+  grid.rotation.x = Math.PI / 2; grid.position.z = -0.3; plate.add(grid);
+}
+
+const turn = new THREE.Group(); scene.add(turn);
+// outside: filament colour with overhangs in red; inside and bottom: plain filament colour
+const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.08, side: THREE.FrontSide, vertexColors: true });
+const plainMat = new THREE.MeshStandardMaterial({ color: 0xffb000, roughness: 0.42, metalness: 0.08, side: THREE.DoubleSide });
+const innerMat = new THREE.MeshStandardMaterial({ color: 0xffb000, roughness: 0.42, metalness: 0.08, side: THREE.BackSide });
+const sideMesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+const innerMesh = new THREE.Mesh(sideMesh.geometry, innerMat);
+const botMesh = new THREE.Mesh(new THREE.BufferGeometry(), plainMat);
+turn.add(sideMesh, innerMesh, botMesh);
+
+const SWATCHES = ['#ffb000', '#f2efe6', '#2b2b2b', '#c9a24a', '#d8342c', '#1f8f8a', '#6a3fb5', '#7fd0ff', '#ff7aa8', '#5fbf3a'];
+let filament = '#ffb000';
+try { filament = localStorage.getItem('vmg-colour') || filament; } catch (e) {}
+function buildSwatches() {
+  $('sw').innerHTML = '';
+  for (const c of SWATCHES) {
+    const b = document.createElement('button'); b.style.background = c; b.title = c; b.setAttribute('aria-label', 'Filament ' + c);
+    b.setAttribute('aria-pressed', c === filament);
+    b.onclick = () => setColour(c);
+    $('sw').append(b);
+  }
+  const inp = document.createElement('input'); inp.type = 'color'; inp.value = filament; inp.title = 'Any colour';
+  inp.oninput = () => setColour(inp.value); $('sw').append(inp);
+}
+function setColour(c) { filament = c; try { localStorage.setItem('vmg-colour', c); } catch (e) {} buildSwatches(); colourise(); }
+buildSwatches();
+
+let lastGrid = null;
+function rebuildMesh() {
+  const { N, L } = resolution(P, false);
+  const g = buildGrid(P, N, L);
+  lastGrid = g;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(g.pos, 3));
+  geo.setIndex(new THREE.BufferAttribute(sideIndex(N, L), 1));
+  geo.computeVertexNormals();
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.pos.length), 3));
+  sideMesh.geometry.dispose(); sideMesh.geometry = geo; innerMesh.geometry = geo;
+  // bottom: fan from the centre
+  const bp = new Float32Array((N + 1) * 3); bp.set(g.pos.subarray(0, N * 3), 3);
+  const bi = []; for (let i = 0; i < N; i++) bi.push(0, 1 + (i + 1) % N, 1 + i);
+  const bg = new THREE.BufferGeometry();
+  bg.setAttribute('position', new THREE.BufferAttribute(bp, 3)); bg.setIndex(bi); bg.computeVertexNormals();
+  botMesh.geometry.dispose(); botMesh.geometry = bg;
+  colourise();
+}
+function colourise() {
+  const base = new THREE.Color(filament), red = new THREE.Color(0xff3030);
+  plainMat.color.copy(base); innerMat.color.copy(base).multiplyScalar(0.8);
+  const lim = Math.sin(+$('olim').value * Math.PI / 180), show = $('showOver').checked;
+  const nrm = sideMesh.geometry.getAttribute('normal'), col = sideMesh.geometry.getAttribute('color');
+  if (!nrm) return;
+  for (let i = 0; i < col.count; i++) {
+    const c = show && -nrm.getZ(i) > lim ? red : base;
+    col.setXYZ(i, c.r, c.g, c.b);
+  }
+  col.needsUpdate = true;
+}
+
+function fitView() {
+  const H = P.height, R = P.diameter / 2 + 10;
+  controls.target.set(0, 0, H * 0.45);
+  const d = Math.max(H, R * 2) * 2.1 + 40;
+  camera.position.set(d * 0.62, -d * 0.72, H * 0.45 + d * 0.38);
+  camera.near = d / 100; camera.far = d * 20; camera.updateProjectionMatrix();
+  controls.update();
+  buildPlate(Math.max(P.diameter, 120) * 1.6);
+}
+
+function resize() {
+  const r = $('stage').getBoundingClientRect();
+  renderer.setSize(r.width, r.height, false);
+  camera.aspect = r.width / r.height; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe($('stage'));
+
+let spinning = true;
+$('spin').onclick = () => { spinning = !spinning; $('spin').setAttribute('aria-pressed', spinning); };
+let lastT = performance.now();
+function loop(t) {
+  const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
+  if (spinning && !matchMedia('(prefers-reduced-motion: reduce)').matches) turn.rotation.z += dt * 0.5;
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+
+/* ---------- stats ---------- */
+function stats() {
+  const lw = +$('lw').value, olim = +$('olim').value;
+  const a = analyze(P, lastGrid, olim);
+  const fine = resolution(P, true), tris = fine.N * fine.L * 2 + fine.N * 2;
+  const grams = (a.sideArea * lw + a.bottomArea * 0.8) / 1000 * 1.24;
+  $('stats').innerHTML =
+    `size <b>${a.width.toFixed(0)} × ${a.depth.toFixed(0)} × ${a.height.toFixed(0)} mm</b> · ` +
+    `narrowest radius <b>${a.minR.toFixed(1)} mm</b> · steepest overhang <b>${a.overhangMax.toFixed(0)}°</b> (${(a.overhangShare * 100).toFixed(1)}% over ${olim}°)<br>` +
+    `≈ <b>${grams.toFixed(0)} g</b> PLA at ${lw.toFixed(2)} mm walls · STL <b>${(tris / 1000).toFixed(0)}k</b> triangles, ${(tris * 50 / 1e6).toFixed(1)} MB`;
+  const w = [];
+  if (a.overhangShare > 0.02) w.push(`Steep overhangs (red) on ${(a.overhangShare * 100).toFixed(0)}% of the wall may sag or curl.`);
+  if (P.ridges > 0 && P.ridgeDepth > 0) {
+    const pitch = 2 * Math.PI * a.minR / P.ridges;
+    if (pitch < 4 * lw) w.push(`Ridges are only ${pitch.toFixed(1)} mm apart at the narrowest point; they will blur at ${lw.toFixed(2)} mm walls.`);
+  }
+  if (a.minR < 6) w.push('Very narrow neck: print slowly, or widen the top of the profile.');
+  if (Math.max(a.width, a.depth) > 250 || a.height > 300) w.push('Larger than most print beds (around 250 mm).');
+  $('warns').innerHTML = w.map(s => `<div class="warn">${s}</div>`).join('');
+}
+
+/* ---------- update ---------- */
+let pending = false, refit = false;
+function changed(fit = false) {
+  refit ||= fit;
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => {
+    pending = false;
+    syncUI();
+    rebuildMesh();
+    if (refit) { fitView(); refit = false; }
+    stats();
+    try { history.replaceState(null, '', '#' + encode(P)); } catch (e) {}
+  });
+}
+
+$('rand').onclick = () => {
+  undo.push(structuredClone(P));
+  if (undo.length > 50) undo.shift();
+  P = randomParams({ height: P.height, diameter: P.diameter });
+  changed();
+};
+$('back').onclick = () => { if (undo.length) { P = undo.pop(); changed(true); } };
+$('link').onclick = async () => {
+  try { await navigator.clipboard.writeText(location.href); $('link').textContent = 'Copied'; }
+  catch (e) { $('link').textContent = 'Copy from the address bar'; }
+  setTimeout(() => $('link').textContent = 'Copy link', 1600);
+};
+$('dl').onclick = () => {
+  $('dl').textContent = 'Building…';
+  setTimeout(() => {
+    const s = buildSolid(P, true);
+    const name = `vase_${P.shape}_${P.height}x${P.diameter}mm`;
+    const blob = new Blob([toSTL(s.pos, s.idx, name)], { type: 'model/stl' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name + '.stl';
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    $('dl').textContent = 'Download STL';
+  }, 30);
+};
+
+resize();
+changed(true);
+requestAnimationFrame(loop);
+window.__vmg = { get P() { return P; }, set P(v) { P = v; changed(true); }, renderer, scene, camera };
+</script>
+</body>
+</html>

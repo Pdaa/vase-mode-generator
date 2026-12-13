@@ -1,0 +1,11 @@
+{
+  "name": "vase-mode-generator",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Design vases for 3D printing in vase mode and export a watertight STL, in the browser.",
+  "scripts": {
+    "test": "node tests/test_mesh.mjs",
+    "serve": "python3 -m http.server 8000 --directory web"
+  }
+}

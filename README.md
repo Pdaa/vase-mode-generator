@@ -1,0 +1,37 @@
+# Vase Mode Generator
+
+Design vases for 3D printing in vase mode (spiralize outer contour) and export a watertight STL, right in the browser. Sister app of the [Spiral Ornament Maker](https://pdaa.github.io/spiral-ornament-maker/).
+
+## Use it
+
+**Online:** https://pdaa.github.io/vase-mode-generator/ — published by GitHub Pages on every push to `main`.
+
+**Locally:** `npm run serve`, then http://localhost:8000 (it has to run through a web server because the page uses JavaScript modules).
+
+1. **Size**: height 30-300 mm, width 20-250 mm.
+2. **Profile**: 12 presets (round, tall, wide, flare, wave, drop, pillar, bag, barrel, chalice, bottle, cone). You can also drag the six points of the profile editor.
+3. **Cross-section**: circle, polygon (3-12 sides), star, flower or oval, with adjustable corner rounding.
+4. **Ridges**: count, depth, style (wave, scallop, pleat, saw), taper towards base or top, and a ridge spiral that turns the ridges on their own.
+5. **Twist**: the whole cross-section turns up the vase: linear, ease, swirl (out and back) or zigzag.
+6. **Bands**: horizontal rings, or helical grooves with spiral starts.
+7. **Wobble**: organic, seeded unevenness.
+8. **Randomize** makes a new design at the current size. **Back** goes back through the last 50 designs, and **Copy link** shares the exact design (all settings are in the URL).
+9. **Print check**: size, narrowest radius, steepest overhang, the share of the wall over your overhang limit (red in the preview), an estimated weight for your line width, and the STL size.
+10. **Download STL**: a closed, outward-facing solid with a flat bottom and top. The slicer removes the top and infill in vase mode.
+
+## How the geometry stays safe
+
+Each layer's cross-section is a polar curve r(θ) around the axis. Each layer is star-shaped from the centre, so the wall can never cross itself. Every radius is at least 2 mm. `tests/test_mesh.mjs` builds every preset with every cross-section, plus 150 random and two extreme designs. It checks that each mesh is closed and consistently oriented, has positive volume, the right height and finite vertices, and that its STL stays under 60 MB.
+
+## Repository
+
+| Path | What |
+|---|---|
+| `web/index.html` | The app: UI, profile editor, 3D preview (three.js), print check, STL download |
+| `web/vase.js` | Geometry: profiles, cross-sections, ridges, twist, bands, wobble, mesh, STL, analysis, random designs. Pure functions, shared by the app and the tests |
+| `web/vendor/` | three.js r170 (MIT licence) and its OrbitControls, so the app has no outside dependencies |
+| `tests/test_mesh.mjs` | Mesh checks (`npm test`; `RANDOM=1000 npm test` for more random designs) |
+
+## Versions
+
+See `CHANGELOG.md`. The version number lives in `package.json`, in `APP_VERSION` in `web/index.html` and in the `?v=` of its imports (the tests check that all agree). Bump them, add a CHANGELOG entry, push, and add a release on GitHub with the tag `vX.Y.Z`.

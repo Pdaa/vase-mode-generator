@@ -1,0 +1,80 @@
+// Checks that every exported solid is a clean, watertight, outward-facing mesh with the right size.
+// Runs every preset with every cross-section, then random designs. `node tests/test_mesh.mjs` (RANDOM=500 for more).
+import { PRESETS, SHAPES, DEFAULTS, buildSolid, toSTL, randomParams, mulberry32, analyze, buildGrid, resolution } from '../web/vase.js';
+import { readFileSync } from 'node:fs';
+
+let fails = 0, count = 0;
+const topoChecked = new Set();   // the triangle layout depends only on the grid size, so check each size once
+const fail = (name, msg) => { fails++; console.error(`FAIL ${name}: ${msg}`); };
+
+function edgeCheck(idx, V) {
+  const edges = new Map();
+  for (let f = 0; f < idx.length; f += 3) {
+    const t = [idx[f], idx[f + 1], idx[f + 2]];
+    if (t[0] === t[1] || t[1] === t[2] || t[0] === t[2]) return ('degenerate triangle');
+    for (let e = 0; e < 3; e++) {
+      const key = t[e] * V + t[(e + 1) % 3];
+      if (edges.has(key)) return ('edge used twice in the same direction');
+      edges.set(key, 1);
+    }
+  }
+  for (const key of edges.keys()) {
+    const a = Math.floor(key / V), b = key % V;
+    if (!edges.has(b * V + a)) return ('open edge');
+  }
+  return null;
+}
+
+function check(name, p) {
+  count++;
+  const { pos, idx, N, L } = buildSolid(p, true);
+  for (let k = 0; k < pos.length; k++) if (!Number.isFinite(pos[k])) return fail(name, 'non-finite vertex');
+  // every directed edge exactly once, and its reverse exactly once => closed, consistently oriented 2-manifold
+  const V = pos.length / 3;
+  for (let f = 0; f < idx.length; f++) if (idx[f] >= V) return fail(name, 'index out of range');
+  if (!topoChecked.has(N + 'x' + L) && topoChecked.size < 25) { topoChecked.add(N + 'x' + L); const e = edgeCheck(idx, V); if (e) return fail(name, e); }
+  // signed volume must be positive (normals point out) and below the bounding cylinder
+  let vol = 0;
+  for (let f = 0; f < idx.length; f += 3) {
+    const a = idx[f] * 3, b = idx[f + 1] * 3, c = idx[f + 2] * 3;
+    vol += (pos[a] * (pos[b + 1] * pos[c + 2] - pos[b + 2] * pos[c + 1])
+      - pos[a + 1] * (pos[b] * pos[c + 2] - pos[b + 2] * pos[c])
+      + pos[a + 2] * (pos[b] * pos[c + 1] - pos[b + 1] * pos[c])) / 6;
+  }
+  if (!(vol > 0)) return fail(name, `volume ${vol}`);
+  let zmin = Infinity, zmax = -Infinity;
+  for (let k = 2; k < pos.length; k += 3) { zmin = Math.min(zmin, pos[k]); zmax = Math.max(zmax, pos[k]); }
+  if (Math.abs(zmin) > 1e-6 || Math.abs(zmax - p.height) > 1e-3) return fail(name, `z range ${zmin}..${zmax}`);
+  // STL size matches the triangle count
+  const stl = toSTL(pos, idx, name);
+  if (stl.byteLength !== 84 + idx.length / 3 * 50) return fail(name, 'STL size');
+  if (stl.byteLength > 60e6) return fail(name, `STL too large (${(stl.byteLength / 1e6).toFixed(1)} MB)`);
+  // each layer's radius stays positive and the analysis runs
+  const r = resolution(p, false);
+  const a = analyze(p, buildGrid(p, r.N, r.L));
+  if (!(a.minR >= 1.99) || !Number.isFinite(a.overhangMax)) return fail(name, `analysis ${JSON.stringify(a)}`);
+}
+
+for (const [pre, profile] of Object.entries(PRESETS))
+  for (const shape of SHAPES)
+    check(`${pre}/${shape}`, { ...DEFAULTS, profile, shape });
+
+const rnd = mulberry32(12345);
+const n = +(process.env.RANDOM || 150);
+for (let i = 0; i < n; i++) {
+  const keep = { height: 40 + Math.round(rnd() * 260), diameter: 30 + Math.round(rnd() * 220) };
+  check(`random#${i}`, randomParams(keep, rnd));
+}
+// extremes
+check('extreme', { ...DEFAULTS, height: 300, diameter: 250, shape: 'star', points: 12, starDepth: 0.6, ridges: 60, ridgeDepth: 8, twist: 720, twistMode: 'zigzag', bandAmp: 8, bands: 20, bandSpiral: 12, wobble: 1 });
+check('tiny', { ...DEFAULTS, height: 20, diameter: 20, ridgeDepth: 8, bandAmp: 8, wobble: 1 });
+
+// the version number agrees everywhere
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version;
+const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+const appV = (html.match(/APP_VERSION = '([^']+)'/) || [])[1];
+if (appV !== pkg) fail('version', `package.json ${pkg} vs index.html ${appV}`);
+for (const m of html.matchAll(/\?v=([0-9.]+)/g)) if (m[1] !== pkg) fail('version', `?v=${m[1]} vs ${pkg}`);
+
+console.log(`${count} designs checked, ${fails} failures`);
+process.exit(fails ? 1 : 0);
