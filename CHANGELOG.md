@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.9.0 — 2026-12-13
+- Profile editor: the four middle points can now be dragged up and down too, to set the height of each point (sharp shoulders, low bellies, tall necks). The bottom and top points stay at the bottom and top. Presets put the points back at even heights. Point heights are part of the share link.
+- Randomize sometimes moves the point heights a little.
+
 ## v1.8.0 — 2026-12-13
 - Far deeper settings: ridges and bands up to 25 mm (were 8), patterns ±20 mm and low-poly roughness up to 20 mm (were 6), star depth up to 85% (was 60%), petal depth up to 80% (was 50%), wobble up to 250% (was 100%).
 - Safe mode still keeps every design printable; on the deepest settings it trims and fills a lot, and says how much.

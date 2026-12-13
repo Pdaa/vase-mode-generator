@@ -48,7 +48,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .icons path{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linejoin:round;filter:drop-shadow(0 0 2px rgba(57,255,106,.6))}
 .icons button[aria-pressed=true] path{filter:none}
 .profwrap{margin-top:10px}
-#prof{width:100%;height:auto;aspect-ratio:3/2;border:1px solid var(--line);background:#000;touch-action:none;cursor:ew-resize;display:block}
+#prof{width:100%;height:auto;aspect-ratio:3/2;border:1px solid var(--line);background:#000;touch-action:none;cursor:move;display:block}
 .warn{color:var(--ink);font-weight:700}
 .warn::before{content:"!! "}
 /* stage */
@@ -67,7 +67,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .stats b{color:var(--ink);font-weight:400}
 </style>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=1.8.0" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=1.9.0" } }
 </script>
 </head>
 <body>
@@ -87,7 +87,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
   <div class="grp"><h2>Profile</h2>
     <div class="icons" id="presets"></div>
     <div class="profwrap">
-      <canvas id="prof" width="480" height="320" title="Drag the points sideways. Double-click: same as the point below." aria-label="Profile editor: drag the points sideways"></canvas>
+      <canvas id="prof" width="480" height="320" title="Drag the points: sideways for width, up and down for height. Double-click: same width as the point below." aria-label="Profile editor: drag the points"></canvas>
     </div>
   </div>
   <div class="grp"><h2>Cross-section</h2>
@@ -152,10 +152,10 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 
 <script type="module">
 import * as THREE from 'three';
-import { OrbitControls } from './vendor/OrbitControls.js?v=1.8.0';
-import { PRESETS, MODES, PATTERNS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams, innerGrid, floorOf } from './vase.js?v=1.8.0';
+import { OrbitControls } from './vendor/OrbitControls.js?v=1.9.0';
+import { UNIFORM_T, MIN_T_GAP, profileHeights, PRESETS, MODES, PATTERNS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams, innerGrid, floorOf } from './vase.js?v=1.9.0';
 
-const APP_VERSION = '1.8.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
+const APP_VERSION = '1.9.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
 const $ = id => document.getElementById(id);
 $('ver').textContent = 'v' + APP_VERSION;
 
@@ -173,7 +173,8 @@ function decode(s) {
   for (const k of Object.keys(DEFAULTS)) {
     if (!q.has(k)) continue;
     const v = q.get(k), d = DEFAULTS[k];
-    if (Array.isArray(d)) { const a = v.split(',').map(Number); if (a.length === d.length && a.every(x => x > 0 && x <= 1.5)) p[k] = a; }
+    if (k === 'profileT') { const a = v.split(',').map(Number); if (a.length === d.length) p[k] = profileHeights(a, a).slice(); }
+    else if (Array.isArray(d)) { const a = v.split(',').map(Number); if (a.length === d.length && a.every(x => x > 0 && x <= 1.5)) p[k] = a; }
     else if (typeof d === 'number') { const n = Number(v); if (Number.isFinite(n)) p[k] = n; }
     else if ([SHAPES, RIDGE_STYLES, TWIST_MODES, PATTERNS, Object.keys(MODES)].some(list => list.includes(v))) p[k] = v;
   }
@@ -210,7 +211,7 @@ function buildPresets() {
   for (const [name, pts] of Object.entries(MODES[P.mode].presets)) {
     const b = document.createElement('button');
     b.innerHTML = profileIcon(pts) + name; b.dataset.preset = name; b.title = name;
-    b.onclick = () => { P.profile = pts.slice(); changed(); };
+    b.onclick = () => { P.profile = pts.slice(); P.profileT = UNIFORM_T.slice(); changed(); };
     $('presets').append(b);
   }
 }
@@ -241,7 +242,7 @@ function buildButtons() {
     b.onclick = () => {
       if (P.mode === m) return;
       const M = MODES[m];
-      P.mode = m; P.height = M.height[2]; P.diameter = M.diameter[2]; P.profile = M.presets[M.profile].slice(); P.patternCount = M.patternCount;
+      P.mode = m; P.height = M.height[2]; P.diameter = M.diameter[2]; P.profile = M.presets[M.profile].slice(); P.profileT = UNIFORM_T.slice(); P.patternCount = M.patternCount;
       changed(true);
     };
     $('mode').append(b);
@@ -303,7 +304,7 @@ function syncUI() {
   buildPresets();
   const M = MODES[P.mode];
   for (const [k, r] of [['height', M.height], ['diameter', M.diameter]]) { const sl = document.querySelector(`input[data-k=${k}]`); sl.min = r[0]; sl.max = r[1]; sl.value = P[k]; }
-  for (const b of $('presets').children) b.setAttribute('aria-pressed', samePts(M.presets[b.dataset.preset], P.profile));
+  for (const b of $('presets').children) b.setAttribute('aria-pressed', samePts(M.presets[b.dataset.preset], P.profile) && samePts(UNIFORM_T, profileHeights(P.profile, P.profileT)));
   for (const b of $('mode').children) b.setAttribute('aria-pressed', b.dataset.v === P.mode);
   for (const b of $('patterns').children) b.setAttribute('aria-pressed', b.dataset.v === P.pattern);
   for (const r of document.querySelectorAll('[data-pat]')) r.classList.toggle('hide', P.pattern === 'none');
@@ -330,7 +331,8 @@ const pc = $('prof'), pctx = pc.getContext('2d');
 const PAD = 22;
 function profXY(i, v) {
   const w = pc.width, h = pc.height, n = P.profile.length - 1;
-  return [w / 2 + (v * (w / 2 - 14)), h - PAD - (h - 2 * PAD) * i / n];
+  const T = profileHeights(P.profile, P.profileT);
+  return [w / 2 + (v * (w / 2 - 14)), h - PAD - (h - 2 * PAD) * T[i]];
 }
 function drawProfile() {
   const w = pc.width, h = pc.height, ink = INK;
@@ -341,13 +343,13 @@ function drawProfile() {
   for (const side of [1, -1]) {
     pctx.beginPath();
     for (let k = 0; k <= 80; k++) {
-      const t = k / 80, v = profileAt(P.profile, t);
+      const t = k / 80, v = profileAt(P.profile, t, P.profileT);
       const x = w / 2 + side * v * (w / 2 - 14), y = h - PAD - (h - 2 * PAD) * t;
       k ? pctx.lineTo(x, y) : pctx.moveTo(x, y);
     }
     pctx.stroke();
   }
-  pctx.beginPath(); pctx.moveTo(w / 2 - profileAt(P.profile, 0) * (w / 2 - 14), h - PAD); pctx.lineTo(w / 2 + profileAt(P.profile, 0) * (w / 2 - 14), h - PAD); pctx.stroke();
+  pctx.beginPath(); pctx.moveTo(w / 2 - P.profile[0] * (w / 2 - 14), h - PAD); pctx.lineTo(w / 2 + P.profile[0] * (w / 2 - 14), h - PAD); pctx.stroke();
   pctx.shadowBlur = 0;
   P.profile.forEach((v, i) => {
     const [x, y] = profXY(i, v);
@@ -365,8 +367,14 @@ function nearest(x, y) {
 pc.addEventListener('pointerdown', e => { const [x, y] = pointerPos(e); drag = nearest(x, y); if (drag >= 0) { pc.setPointerCapture(e.pointerId); move(e); } });
 function move(e) {
   if (drag < 0) return;
-  const [x] = pointerPos(e);
+  const [x, y] = pointerPos(e);
   P.profile[drag] = Math.min(1, Math.max(0.15, (x - pc.width / 2) / (pc.width / 2 - 14)));
+  const n = P.profile.length - 1;
+  if (drag > 0 && drag < n) {   // the bottom and top points stay at the bottom and top
+    const T = P.profileT = profileHeights(P.profile, P.profileT).slice();
+    const t = (pc.height - PAD - y) / (pc.height - 2 * PAD);
+    T[drag] = +Math.min(T[drag + 1] - MIN_T_GAP, Math.max(T[drag - 1] + MIN_T_GAP, t)).toFixed(3);
+  }
   changed();
 }
 pc.addEventListener('pointermove', move);

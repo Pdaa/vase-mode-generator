@@ -32,6 +32,8 @@ export const BOWL_PRESETS = {
 export const MODES = { vase: { presets: PRESETS, height: [30, 300, 150], diameter: [20, 250, 100], profile: 'round', patternCount: 12 },
                        bowl: { presets: BOWL_PRESETS, height: [15, 150, 70], diameter: [50, 300, 180], profile: 'rounded', patternCount: 24 } };
 
+export const UNIFORM_T = [0, 0.2, 0.4, 0.6, 0.8, 1];   // even heights of the 6 profile points
+
 export const SHAPES = ['circle', 'polygon', 'star', 'flower', 'oval'];
 // Low-poly side patterns: pyramids of flat facets on a square, triangle or hex grid, or the whole wall in flat triangles.
 export const PATTERNS = ['none', 'square', 'triangle', 'hex', 'lowpoly'];
@@ -40,7 +42,7 @@ export const TWIST_MODES = ['linear', 'ease', 'swirl', 'zigzag'];
 
 export const DEFAULTS = {
   height: 150, diameter: 100,
-  profile: PRESETS.round.slice(),
+  profile: PRESETS.round.slice(), profileT: UNIFORM_T.slice(),
   shape: 'circle', sides: 6, points: 5, starDepth: 0.3, petals: 6, petalDepth: 0.25, aspect: 0.7, round: 0.3,
   ridges: 24, ridgeDepth: 3, ridgeStyle: 'wave', ridgeTaper: 0, ridgeTwist: 0,
   twist: 90, twistMode: 'linear',
@@ -73,14 +75,28 @@ export function mulberry32(a) {
 }
 
 /* ---------- profile: smooth curve through the control points, bottom (t=0) to top (t=1) ---------- */
-export function profileAt(pts, t) {
+export const MIN_T_GAP = 0.04;   // control points stay at least this far apart in height
+/** Valid control-point heights for a profile: first 0, last 1, increasing with a minimum gap; else even spacing. */
+export function profileHeights(pts, ts) {
   const n = pts.length - 1;
-  const x = Math.min(Math.max(t, 0), 1) * n;
-  const k = Math.min(Math.floor(x), n - 1);
-  const u = x - k;
-  const p0 = pts[Math.max(k - 1, 0)], p1 = pts[k], p2 = pts[k + 1], p3 = pts[Math.min(k + 2, n)];
-  // Catmull-Rom, clamped ends
-  const v = 0.5 * ((2 * p1) + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (-p0 + 3 * p1 - 3 * p2 + p3) * u * u * u);
+  if (!ts || ts.length !== pts.length || ts[0] !== 0 || ts[n] !== 1) return pts.map((_, i) => i / n);
+  for (let i = 1; i <= n; i++) if (!(ts[i] - ts[i - 1] >= MIN_T_GAP - 1e-9)) return pts.map((_, i) => i / n);
+  return ts;
+}
+/** Smooth curve through the points at heights ts (Catmull-Rom with uneven spacing; same as before for even spacing). */
+export function profileAt(pts, t, ts) {
+  const n = pts.length - 1;
+  const T = profileHeights(pts, ts);
+  t = Math.min(Math.max(t, 0), 1);
+  let k = 0;
+  while (k < n - 1 && t > T[k + 1]) k++;
+  const h = T[k + 1] - T[k], u = (t - T[k]) / h;
+  // the ends behave as if the first and last points were repeated one step further out
+  const tm = k > 0 ? T[k - 1] : T[0] - h, pm = k > 0 ? pts[k - 1] : pts[0];
+  const tp = k + 2 <= n ? T[k + 2] : T[n] + h, pp = k + 2 <= n ? pts[k + 2] : pts[n];
+  const m1 = (pts[k + 1] - pm) / (T[k + 1] - tm) * h, m2 = (pp - pts[k]) / (tp - T[k]) * h;
+  const u2 = u * u, u3 = u2 * u;
+  const v = (2 * u3 - 3 * u2 + 1) * pts[k] + (u3 - 2 * u2 + u) * m1 + (-2 * u3 + 3 * u2) * pts[k + 1] + (u3 - u2) * m2;
   return Math.max(v, 0.04);
 }
 
@@ -240,7 +256,7 @@ export function radiusFn(p) {
   const rt = p.ridgeTwist * Math.PI / 180;
   const wob = p.wobble > 0 ? wobbleTerms(p.seed) : null;
   const raw = (t, th) => {
-    let r = R * profileAt(p.profile, t) * sampleTab(tab, th);
+    let r = R * profileAt(p.profile, t, p.profileT) * sampleTab(tab, th);
     if (p.ridges > 0 && p.ridgeDepth > 0) {
       const tp = p.ridgeTaper;
       const mul = tp >= 0 ? 1 - tp * (1 - t) : 1 + tp * t;
@@ -546,7 +562,9 @@ export function randomParams(keep, rnd = Math.random) {
   const presets = MODES[mode].presets;
   const base = presets[pick(Object.keys(presets))];
   const profile = base.map(v => +Math.min(1, Math.max(0.25, v + between(-0.1, 0.1))).toFixed(3));
-  const p = { ...DEFAULTS, height: keep.height, diameter: keep.diameter, profile, mode, wall: keep.wall ?? 0, safe: keep.safe ?? 1, overhang: keep.overhang ?? 45, lineWidth: keep.lineWidth ?? 0.6, layerHeight: keep.layerHeight ?? 0.2 };
+  let profileT = UNIFORM_T.slice();
+  if (rnd() < 0.4) for (let i = 1; i < 5; i++) profileT[i] = +(UNIFORM_T[i] + between(-0.07, 0.07)).toFixed(3);
+  const p = { ...DEFAULTS, height: keep.height, diameter: keep.diameter, profile, profileT, mode, wall: keep.wall ?? 0, safe: keep.safe ?? 1, overhang: keep.overhang ?? 45, lineWidth: keep.lineWidth ?? 0.6, layerHeight: keep.layerHeight ?? 0.2 };
   p.shape = pick(['circle', 'circle', 'polygon', 'polygon', 'star', 'flower', 'oval']);
   p.sides = between(3, 10, 1); p.points = between(4, 10, 1); p.starDepth = +between(0.12, 0.4).toFixed(2);
   p.petals = between(3, 10, 1); p.petalDepth = +between(0.1, 0.35).toFixed(2);

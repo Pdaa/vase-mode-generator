@@ -1,6 +1,6 @@
 // Checks that every exported solid is a clean, watertight, outward-facing mesh with the right size.
 // Runs every preset with every cross-section, then random designs. `node tests/test_mesh.mjs` (RANDOM=500 for more).
-import { innerGrid, MAX_SHIFT, PRESETS, BOWL_PRESETS, PATTERNS, MODES, radiusFn, SHAPES, DEFAULTS, buildSolid, toSTL, randomParams, mulberry32, analyze, buildGrid, resolution } from '../web/vase.js';
+import { profileAt, profileHeights, UNIFORM_T, innerGrid, MAX_SHIFT, PRESETS, BOWL_PRESETS, PATTERNS, MODES, radiusFn, SHAPES, DEFAULTS, buildSolid, toSTL, randomParams, mulberry32, analyze, buildGrid, resolution } from '../web/vase.js';
 import { readFileSync } from 'node:fs';
 
 let fails = 0, count = 0;
@@ -106,6 +106,17 @@ for (const [name, extra] of [['circle', {}], ['star+ridges', { shape: 'star', po
       if (thin < wall * 0.98) { fail(`wall ${wall} ${name}`, `only ${thin.toFixed(2)} mm thick at layer ${j}`); break; }
     }
   }
+
+// profile points at uneven heights: the curve goes through every point, bad heights fall back to even spacing
+{
+  const T = [0, 0.06, 0.5, 0.55, 0.95, 1];
+  for (const [name, pts] of Object.entries(PRESETS)) {
+    for (let i = 0; i < 6; i++) if (Math.abs(profileAt(pts, T[i], T) - pts[i]) > 1e-9) fail(`profile heights ${name}`, `misses point ${i}`);
+    check(`profile heights ${name}`, { ...DEFAULTS, profile: pts, profileT: T });
+  }
+  for (const bad of [[0, 0.5, 0.4, 0.6, 0.8, 1], [0.1, 0.2, 0.4, 0.6, 0.8, 1], [0, 0.2, 0.4, 0.6, 0.8], [0, 0.2, 0.21, 0.6, 0.8, 1]])
+    if (profileHeights(PRESETS.round, bad).join() !== UNIFORM_T.join()) fail('profile heights', `accepted ${bad}`);
+}
 
 const rnd = mulberry32(12345);
 const n = +(process.env.RANDOM || 150);
