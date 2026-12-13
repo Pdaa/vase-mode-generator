@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.7.0 — 2026-12-13
+- Wall thickness, in vase and bowl mode: single (one line, printed in vase mode) or 0.8-5 mm. A thick wall makes a hollow shell: the inner wall keeps the set distance from the outside in every layer (narrow ridges and crests are filled, never too thin), with a solid floor (the wall thickness, at least 1.2 mm) and a flat rim. Where the vase is narrower than twice the wall, it is solid, and the app says so.
+- The preview shows the inner wall, floor and rim; the stats say how to print it (vase mode, or how many walls and no infill) and estimate the weight for the real wall.
+- Shells keep the STL under about 50 MB (a little coarser than single walls). The file name says the mode and wall.
+- Tests: shells are closed, and the wall is at least as thick as set (circle, star with ridges, sunk hex pattern, bowl, narrow bottle neck; 0.8, 2 and 5 mm).
+
 ## v1.6.0 — 2026-12-13
 - Bowl mode: its own 8 profiles (rounded, shallow, deep, open, flared, tulip, lotus, footed), sizes (15-150 mm high, 50-300 mm wide, default 70 × 180) and 24 pattern cells around. At the default size none of the bowls leans out more than 45°.
 - Patterns: low-poly pyramids of flat facets on a square, triangle or hex grid (cells around, depth out or in, cell height), and a low-poly look that turns the whole wall into flat triangles with adjustable roughness. Patterns meet seamlessly all the way around and follow the twist.

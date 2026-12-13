@@ -67,7 +67,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 .stats b{color:var(--ink);font-weight:400}
 </style>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=1.6.0" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=1.7.0" } }
 </script>
 </head>
 <body>
@@ -82,6 +82,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
   <div class="grp"><h2>Size</h2>
     <div class="row"><span>Height</span><input type="range" data-k="height" min="30" max="300" step="1"><output></output></div>
     <div class="row"><span>Width</span><input type="range" data-k="diameter" min="20" max="250" step="1"><output></output></div>
+    <div class="row"><span>Wall</span><input type="range" data-k="wall" min="0" max="5" step="0.1" data-u="wall" title="single: one line, printed in vase mode. 0.8-5 mm: hollow shell, printed normally"><output></output></div>
   </div>
   <div class="grp"><h2>Profile</h2>
     <div class="icons" id="presets"></div>
@@ -151,10 +152,10 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 
 <script type="module">
 import * as THREE from 'three';
-import { OrbitControls } from './vendor/OrbitControls.js?v=1.6.0';
-import { PRESETS, MODES, PATTERNS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams } from './vase.js?v=1.6.0';
+import { OrbitControls } from './vendor/OrbitControls.js?v=1.7.0';
+import { PRESETS, MODES, PATTERNS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams, innerGrid, floorOf } from './vase.js?v=1.7.0';
 
-const APP_VERSION = '1.6.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
+const APP_VERSION = '1.7.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
 const $ = id => document.getElementById(id);
 $('ver').textContent = 'v' + APP_VERSION;
 
@@ -280,6 +281,7 @@ function fmt(k, v, u) {
   if (u === '%') return Math.round(v * 100) + '%';
   if (u === 'mm') return v.toFixed(1) + ' mm';
   if (u === 'mm2') return v.toFixed(2) + ' mm';
+  if (u === 'wall') return v > 0 ? v.toFixed(1) + ' mm' : 'single';
   if (u === '°') return v + '°';
   if (u === 'taper') return v === 0 ? 'none' : (v > 0 ? 'base ' : 'top ') + Math.round(Math.abs(v) * 100) + '%';
   if (k === 'height' || k === 'diameter') return v + ' mm';
@@ -288,6 +290,7 @@ function fmt(k, v, u) {
 for (const s of sliders) {
   s.addEventListener('input', () => {
     const k = s.dataset.k; P[k] = +s.value;
+    if (k === 'wall' && P.wall > 0 && P.wall < 0.8) { P.wall = P.wall < 0.4 ? 0 : 0.8; s.value = P.wall; }   // single wall, or 0.8 mm and up
     s.nextElementSibling.textContent = fmt(k, P[k], s.dataset.u);
     changed(k === 'height' || k === 'diameter');
   });
@@ -401,11 +404,12 @@ const innerMat = new THREE.MeshStandardMaterial({ color: 0x39ff6a, roughness: 0.
 const sideMesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
 const innerMesh = new THREE.Mesh(sideMesh.geometry, innerMat);
 const botMesh = new THREE.Mesh(new THREE.BufferGeometry(), plainMat);
-turn.add(sideMesh, innerMesh, botMesh);
+const shellMesh = new THREE.Mesh(new THREE.BufferGeometry(), plainMat);   // thick wall: inner wall, inner floor, rim
+turn.add(sideMesh, innerMesh, botMesh, shellMesh);
 
 const INK = '#39ff6a';   // the one colour, as in the Spiral Ornament Maker
 
-let lastGrid = null;
+let lastGrid = null, lastShell = null;
 function rebuildMesh() {
   const { N, L } = resolution(P, false);
   const g = buildGrid(P, N, L);
@@ -422,6 +426,24 @@ function rebuildMesh() {
   const bg = new THREE.BufferGeometry();
   bg.setAttribute('position', new THREE.BufferAttribute(bp, 3)); bg.setIndex(bi); bg.computeVertexNormals();
   botMesh.geometry.dispose(); botMesh.geometry = bg;
+  // thick wall: the inner wall from the floor up, its floor and the flat rim on top
+  shellMesh.geometry.dispose(); shellMesh.geometry = new THREE.BufferGeometry();
+  innerMesh.visible = !(P.wall > 0); shellMesh.visible = P.wall > 0; lastShell = null;
+  if (P.wall > 0) {
+    const ig = innerGrid(P, g); lastShell = ig;
+    const I = ig.rows * N, sp = new Float32Array((I + N * 2 + 1) * 3);
+    sp.set(ig.inner); sp.set(g.pos.subarray(L * N * 3, (L + 1) * N * 3), I * 3);
+    sp[(I + N) * 3 + 2] = ig.floorZ;                                 // floor centre
+    const si = [], inn = sideIndex(N, ig.rows - 1), iTop = (ig.rows - 1) * N, oTop = I, cF = I + N;
+    for (let k = 0; k < inn.length; k += 3) si.push(inn[k], inn[k + 2], inn[k + 1]);
+    for (let i = 0; i < N; i++) {
+      const i1 = (i + 1) % N;
+      si.push(cF, i, i1, oTop + i, oTop + i1, iTop + i1, oTop + i, iTop + i1, iTop + i);
+    }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(sp.subarray(0, (I + N + 1) * 3), 3)); sg.setIndex(si); sg.computeVertexNormals();
+    shellMesh.geometry = sg;
+  }
   colourise();
 }
 function colourise() {
@@ -469,14 +491,15 @@ function loop(t) {
 function stats() {
   const lw = P.lineWidth, olim = P.overhang;
   const a = analyze(P, lastGrid, olim);
-  const fine = resolution(P, true), tris = fine.N * fine.L * 2 + fine.N * 2;
-  const grams = (a.sideArea * lw + a.bottomArea * 0.8) / 1000 * 1.24;
+  const fine = resolution(P, true), tris = P.wall > 0 ? fine.N * fine.L * 4 + fine.N * 4 : fine.N * fine.L * 2 + fine.N * 2;
+  const grams = (P.wall > 0 ? a.sideArea * P.wall + a.bottomArea * floorOf(P) : a.sideArea * lw + a.bottomArea * 0.8) / 1000 * 1.24;
   $('stats').innerHTML =
     `size <b>${a.width.toFixed(0)} × ${a.depth.toFixed(0)} × ${a.height.toFixed(0)} mm</b> · ` +
     `narrowest radius <b>${a.minR.toFixed(1)} mm</b> · steepest overhang <b>${a.overhangMax.toFixed(0)}°</b> (${(a.overhangShare * 100).toFixed(1)}% over ${olim}°)<br>` +
     `largest layer shift <b>${a.layerShift.toFixed(2)} mm</b> (${(a.layerShift / lw * 100).toFixed(0)}% of the line) · ` +
-    `≈ <b>${grams.toFixed(0)} g</b> PLA at ${lw.toFixed(2)} mm walls · STL <b>${(tris / 1000).toFixed(0)}k</b> triangles, ${(tris * 50 / 1e6).toFixed(1)} MB`;
+    `≈ <b>${grams.toFixed(0)} g</b> PLA · ${P.wall > 0 ? `print normally: <b>${Math.max(2, Math.round(P.wall / lw))} walls</b> of ${lw.toFixed(2)} mm, ${floorOf(P).toFixed(1)} mm floor, no infill` : `print in <b>vase mode</b>, ${lw.toFixed(2)} mm line`} · STL <b>${(tris / 1000).toFixed(0)}k</b> triangles, ${(tris * 50 / 1e6).toFixed(1)} MB`;
   const w = [];
+  if (lastShell && lastShell.collapsed > 0.001) w.push(`The ${P.wall.toFixed(1)} mm wall is thicker than the vase is narrow in places; it is solid there.`);
   if (P.safe && lastGrid.trimmed > 0.05) w.push(`Safe mode: trimmed the shape by up to ${lastGrid.trimmed.toFixed(1)} mm so it leans out at most ${Math.min(olim, maxLean(P)).toFixed(0)}°.`);
   if (P.safe && lastGrid.filled > 0.05) w.push(`Safe mode: filled in steep inward steps by up to ${lastGrid.filled.toFixed(1)} mm so every layer rests on the one below.`);
   if (!P.safe && a.layerShift > MAX_SHIFT * lw * 1.01) w.push(`Gaps likely: a layer shifts ${a.layerShift.toFixed(2)} mm sideways, more than half the ${lw.toFixed(2)} mm line. Turn on safe mode.`);
@@ -510,7 +533,7 @@ $('safe').onclick = () => { P.safe = P.safe ? 0 : 1; changed(); };
 $('rand').onclick = () => {
   undo.push(structuredClone(P));
   if (undo.length > 50) undo.shift();
-  P = randomParams({ mode: P.mode, height: P.height, diameter: P.diameter, safe: P.safe, overhang: P.overhang, lineWidth: P.lineWidth, layerHeight: P.layerHeight });
+  P = randomParams({ wall: P.wall, mode: P.mode, height: P.height, diameter: P.diameter, safe: P.safe, overhang: P.overhang, lineWidth: P.lineWidth, layerHeight: P.layerHeight });
   changed();
 };
 $('back').onclick = () => { if (undo.length) { P = undo.pop(); changed(true); } };
@@ -523,7 +546,7 @@ $('dl').onclick = () => {
   $('dl').textContent = 'Building…';
   setTimeout(() => {
     const s = buildSolid(P, true);
-    const name = `vase_${P.shape}_${P.height}x${P.diameter}mm`;
+    const name = `${P.mode}_${P.shape}_${P.height}x${P.diameter}mm_${P.wall > 0 ? P.wall.toFixed(1) + 'mm-wall' : 'single-wall'}`;
     const blob = new Blob([toSTL(s.pos, s.idx, name)], { type: 'model/stl' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = name + '.stl';

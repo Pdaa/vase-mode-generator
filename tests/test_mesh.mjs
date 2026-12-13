@@ -1,6 +1,6 @@
 // Checks that every exported solid is a clean, watertight, outward-facing mesh with the right size.
 // Runs every preset with every cross-section, then random designs. `node tests/test_mesh.mjs` (RANDOM=500 for more).
-import { MAX_SHIFT, PRESETS, BOWL_PRESETS, PATTERNS, MODES, radiusFn, SHAPES, DEFAULTS, buildSolid, toSTL, randomParams, mulberry32, analyze, buildGrid, resolution } from '../web/vase.js';
+import { innerGrid, MAX_SHIFT, PRESETS, BOWL_PRESETS, PATTERNS, MODES, radiusFn, SHAPES, DEFAULTS, buildSolid, toSTL, randomParams, mulberry32, analyze, buildGrid, resolution } from '../web/vase.js';
 import { readFileSync } from 'node:fs';
 
 let fails = 0, count = 0;
@@ -83,10 +83,34 @@ for (const pattern of PATTERNS) for (const shape of ['circle', 'star']) for (con
   if (pattern !== 'none') { const g = radiusFn({ ...p, pattern: 'none' }); let d = 0; for (let k = 0; k < 400; k++) d = Math.max(d, Math.abs(f(k / 400, k * 0.37) - g(k / 400, k * 0.37))); if (d < 0.5) fail(`pattern ${pattern}`, 'no visible effect'); }
 }
 
+// thick walls: closed shells, and the wall really is as thick as asked (measured sideways, in a few layers)
+for (const [name, extra] of [['circle', {}], ['star+ridges', { shape: 'star', points: 6, starDepth: 0.4, ridges: 24, ridgeDepth: 4 }],
+                             ['hex', { pattern: 'hex', ridges: 0, patternDepth: -3 }], ['bowl', { mode: 'bowl', height: 70, diameter: 180, profile: BOWL_PRESETS.tulip }],
+                             ['bottle neck', { profile: PRESETS.bottle, diameter: 40 }]])
+  for (const wall of [0.8, 2, 5]) {
+    const p = { ...DEFAULTS, ...extra, wall };
+    check(`wall ${wall} ${name}`, p);
+    const r = resolution(p, false), g = buildGrid(p, r.N, r.L), ig = innerGrid(p, g), N = r.N;
+    for (const j of [ig.j0, Math.floor((ig.j0 + r.L) / 2), r.L]) {
+      const ob = j * N * 3, ib = (j - ig.j0) * N * 3;
+      let thin = Infinity;
+      for (let i = 0; i < N; i += 3) {
+        const x = ig.inner[ib + i * 3], y = ig.inner[ib + i * 3 + 1];
+        if (Math.hypot(x, y) <= 0.31) continue;                 // collapsed: solid there
+        for (let k = 0; k < N; k++) {
+          const ax = g.pos[ob + k * 3], ay = g.pos[ob + k * 3 + 1], bx = g.pos[ob + ((k + 1) % N) * 3], by = g.pos[ob + ((k + 1) % N) * 3 + 1];
+          const ex = bx - ax, ey = by - ay; const f = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey)));
+          thin = Math.min(thin, Math.hypot(x - ax - f * ex, y - ay - f * ey));
+        }
+      }
+      if (thin < wall * 0.98) { fail(`wall ${wall} ${name}`, `only ${thin.toFixed(2)} mm thick at layer ${j}`); break; }
+    }
+  }
+
 const rnd = mulberry32(12345);
 const n = +(process.env.RANDOM || 150);
 for (let i = 0; i < n; i++) {
-  const keep = { mode: i % 4 ? 'vase' : 'bowl', height: 40 + Math.round(rnd() * 260), diameter: 30 + Math.round(rnd() * 220), safe: i % 3 ? 1 : 0, overhang: 30 + Math.round(rnd() * 40), lineWidth: [0.4, 0.5, 0.6, 0.8, 1.0][i % 5], layerHeight: [0.12, 0.2, 0.28, 0.32][i % 4] };
+  const keep = { wall: i % 7 === 3 ? [0.8, 1.6, 3, 5][i % 4] : 0, mode: i % 4 ? 'vase' : 'bowl', height: 40 + Math.round(rnd() * 260), diameter: 30 + Math.round(rnd() * 220), safe: i % 3 ? 1 : 0, overhang: 30 + Math.round(rnd() * 40), lineWidth: [0.4, 0.5, 0.6, 0.8, 1.0][i % 5], layerHeight: [0.12, 0.2, 0.28, 0.32][i % 4] };
   check(`random#${i}`, randomParams(keep, rnd));
 }
 // extremes

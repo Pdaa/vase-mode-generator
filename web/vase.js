@@ -50,7 +50,11 @@ export const DEFAULTS = {
   pattern: 'none', patternCount: 12, patternDepth: 2, patternStretch: 1,
   safe: 1, overhang: 45,      // safe mode: no part of the wall leans out more than `overhang` degrees,
   lineWidth: 0.6, layerHeight: 0.2,  // and no layer shifts sideways more than half a line width from the one below
+  wall: 0,                    // 0: single wall (vase mode). 0.8-5 mm: hollow shell with this wall and a solid floor, printed normally
 };
+export const MIN_INNER = 0.3;   // mm, the inner wall never comes closer to the axis than this
+/** Floor thickness of a hollow shell. */
+export function floorOf(p) { return Math.min(Math.max(p.wall, 1.2), p.height / 3); }
 export const MAX_SHIFT = 0.5;   // share of the line width a layer may shift sideways and still sit on the one below
 /** Steepest lean from vertical (degrees, either way) at which consecutive layers still overlap. */
 export function maxLean(p) { return Math.atan(MAX_SHIFT * p.lineWidth / p.layerHeight) * 180 / Math.PI; }
@@ -301,13 +305,14 @@ export function resolution(p, fine) {
     patRows = p.height / (Math.PI * p.diameter * avg / p.patternCount * p.patternStretch);
   }
   const perFeature = fine ? 28 : 14;
-  const N = Math.min(fine ? 1024 : 512, Math.max(fine ? 360 : 180, Math.ceil(around * perFeature / 4) * 4));
+  const shell = p.wall > 0;   // a shell has two walls: keep the STL size in check
+  const N = Math.min(fine ? (shell ? 640 : 1024) : 512, Math.max(fine ? 360 : 180, Math.ceil(around * perFeature / 4) * 4));
   // up: twist moves features sideways, bands add vertical waves
   const twistTurns = Math.abs(p.twist) / 360 * (p.twistMode === 'zigzag' ? 4 : 1) + Math.abs(p.ridgeTwist) / 360;
   const sideways = twistTurns * Math.max(around, 1) * 6;
   const vert = (p.bandAmp > 0 ? p.bands * 16 : 0) + (p.wobble > 0 ? 24 : 0) + patRows * 20;
   const want = Math.max(p.height / (fine ? 0.6 : 1.2), 60 + sideways + vert);
-  const L = Math.min(fine ? 500 : 240, Math.ceil(want));
+  const L = Math.min(fine ? (shell ? 360 : 500) : 240, Math.ceil(want));
   return { N, L };
 }
 
@@ -363,6 +368,7 @@ export function sideIndex(N, L) {
 export function buildSolid(p, fine = true) {
   const { N, L } = resolution(p, fine);
   const g = buildGrid(p, N, L);
+  if (p.wall > 0) return buildShell(p, g);
   const G = (L + 1) * N;
   const pos = new Float32Array((G + 2) * 3);
   pos.set(g.pos);
@@ -377,6 +383,98 @@ export function buildSolid(p, fine = true) {
     const i1 = (i + 1) % N;
     idx[o++] = G; idx[o++] = i1; idx[o++] = i;                 // bottom, facing down
     idx[o++] = G + 1; idx[o++] = top + i; idx[o++] = top + i1; // top, facing up
+  }
+  return { pos, idx, N, L };
+}
+
+/* ---------- thick walls: a hollow shell ---------- */
+
+/** Inner outline of one layer: along each ray, the furthest point that is at least `w` away from the outer
+ *  outline (its corners and its edges), i.e. the outline eroded by w and read back along the same rays.
+ *  Sharp crests and narrow ridges are simply filled; nothing can cross over. */
+export function erodeRing(R, N, w) {
+  const out = new Float64Array(N);
+  const step = TAU / N;
+  const qx = new Float64Array(N), qy = new Float64Array(N);
+  for (let i = 0; i < N; i++) { qx[i] = R[i] * Math.cos(i * step); qy[i] = R[i] * Math.sin(i * step); }
+  for (let i = 0; i < N; i++) {
+    const ux = Math.cos(i * step), uy = Math.sin(i * step);
+    let rho = R[i] - w;
+    // moving inward for one constraint can bring the point closer to a corner checked earlier, so repeat until settled
+    for (let pass = 0, before = Infinity; pass < 12 && rho > MIN_INNER && rho < before - 1e-7; pass++) {
+      before = rho;
+      const K = Math.min(N >> 1, Math.ceil((Math.asin(Math.min(1, w / Math.max(rho, 1e-6))) + step) / step) + 1);
+      for (let k = -K; k <= K; k++) {
+        const a = ((i + k) % N + N) % N, b = (a + 1) % N;
+        // corner a
+        const ud = ux * qx[a] + uy * qy[a], q2 = qx[a] * qx[a] + qy[a] * qy[a];
+        if (q2 - 2 * rho * ud + rho * rho < w * w) {
+          const disc = ud * ud - q2 + w * w;
+          rho = Math.min(rho, disc > 0 ? ud - Math.sqrt(disc) : 0);
+        }
+        // edge a-b: stay w inside its line, where the closest point lies on the edge
+        const ex = qx[b] - qx[a], ey = qy[b] - qy[a], el = Math.hypot(ex, ey);
+        if (el < 1e-9) continue;
+        const nx = ey / el, ny = -ex / el;           // outward normal (outline runs counter-clockwise)
+        const nu = nx * ux + ny * uy;
+        if (nu <= 1e-9) continue;
+        const c = nx * qx[a] + ny * qy[a];
+        const lim = (c - w) / nu;
+        if (rho > lim) {
+          const px = lim * ux - qx[a], py = lim * uy - qy[a], f = (px * ex + py * ey) / (el * el);
+          if (f > 0 && f < 1) rho = lim;
+        }
+      }
+    }
+    out[i] = Math.min(Math.max(rho, MIN_INNER), Math.max(R[i] - 0.2, MIN_INNER * 0.5));
+  }
+  return out;
+}
+
+/** The inner wall: rings from the floor up, on the same rays and heights as the outer grid. */
+export function innerGrid(p, g) {
+  const { pos, N, L } = g;
+  const j0 = Math.min(L - 1, Math.ceil(floorOf(p) / (p.height / L) - 1e-9));
+  const rows = L - j0 + 1;
+  const inner = new Float32Array(rows * N * 3);
+  const R = new Float64Array(N);
+  let collapsed = 0;
+  for (let j = j0; j <= L; j++) {
+    const base = j * N * 3;
+    for (let i = 0; i < N; i++) R[i] = Math.hypot(pos[base + i * 3], pos[base + i * 3 + 1]);
+    const r = erodeRing(R, N, p.wall);
+    const o = (j - j0) * N * 3, z = pos[base + 2];
+    for (let i = 0; i < N; i++) {
+      if (r[i] <= MIN_INNER + 1e-9) collapsed++;
+      const a = i * TAU / N;
+      inner[o + i * 3] = r[i] * Math.cos(a); inner[o + i * 3 + 1] = r[i] * Math.sin(a); inner[o + i * 3 + 2] = z;
+    }
+  }
+  return { inner, j0, rows, floorZ: j0 * p.height / L, collapsed: collapsed / (rows * N) };
+}
+
+/** Watertight hollow shell: outer wall, solid bottom, inner wall, inner floor, flat rim on top. */
+export function buildShell(p, g) {
+  const { N, L } = g;
+  const { inner, j0, rows } = innerGrid(p, g);
+  const G = (L + 1) * N, I = rows * N;
+  const pos = new Float32Array((G + I + 2) * 3);
+  pos.set(g.pos); pos.set(inner, G * 3);
+  const cB = G + I, cF = G + I + 1;
+  pos[cB * 3 + 2] = 0;
+  pos[cF * 3 + 2] = j0 * p.height / L;
+  const outer = sideIndex(N, L), inn = sideIndex(N, rows - 1);
+  const idx = new Uint32Array(outer.length + inn.length + N * 12);
+  idx.set(outer);
+  let o = outer.length;
+  for (let k = 0; k < inn.length; k += 3) { idx[o++] = G + inn[k]; idx[o++] = G + inn[k + 2]; idx[o++] = G + inn[k + 1]; }  // facing the cavity
+  const oTop = L * N, iTop = G + (rows - 1) * N;
+  for (let i = 0; i < N; i++) {
+    const i1 = (i + 1) % N;
+    idx[o++] = cB; idx[o++] = i1; idx[o++] = i;                          // bottom, facing down
+    idx[o++] = cF; idx[o++] = G + i; idx[o++] = G + i1;                  // inner floor, facing up
+    idx[o++] = oTop + i; idx[o++] = oTop + i1; idx[o++] = iTop + i1;     // rim, facing up
+    idx[o++] = oTop + i; idx[o++] = iTop + i1; idx[o++] = iTop + i;
   }
   return { pos, idx, N, L };
 }
@@ -448,7 +546,7 @@ export function randomParams(keep, rnd = Math.random) {
   const presets = MODES[mode].presets;
   const base = presets[pick(Object.keys(presets))];
   const profile = base.map(v => +Math.min(1, Math.max(0.25, v + between(-0.1, 0.1))).toFixed(3));
-  const p = { ...DEFAULTS, height: keep.height, diameter: keep.diameter, profile, mode, safe: keep.safe ?? 1, overhang: keep.overhang ?? 45, lineWidth: keep.lineWidth ?? 0.6, layerHeight: keep.layerHeight ?? 0.2 };
+  const p = { ...DEFAULTS, height: keep.height, diameter: keep.diameter, profile, mode, wall: keep.wall ?? 0, safe: keep.safe ?? 1, overhang: keep.overhang ?? 45, lineWidth: keep.lineWidth ?? 0.6, layerHeight: keep.layerHeight ?? 0.2 };
   p.shape = pick(['circle', 'circle', 'polygon', 'polygon', 'star', 'flower', 'oval']);
   p.sides = between(3, 10, 1); p.points = between(4, 10, 1); p.starDepth = +between(0.12, 0.4).toFixed(2);
   p.petals = between(3, 10, 1); p.petalDepth = +between(0.1, 0.35).toFixed(2);
