@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.15.0 — 2026-12-14
+- Cutout: the Voronoi section is now Cutout, with off, voronoi and holes. Holes: a grid of round, square, diamond, triangle (point up), hex, slot or drop holes; holes around, cell height, hole size and offset rows (brick). Holes keep whole cells between the solid rims.
+- Always printable cutouts: the wall is at least two line widths (and 1.6 mm), and the material between holes at least two line widths (and 1.2 mm), at every height: holes shrink in a narrow neck, Voronoi struts are never thinner. Organic Voronoi only ever thickens struts. In safe mode hole tops become pointed arches, as before.
+- The info line shows the open share and the minimum between holes.
+- Tests: every hole shape closed (with and without safe mode and offset rows, in a bowl and a narrow neck), and the wall between holes measured at every height for holes and Voronoi.
+
 ## v1.14.0 — 2026-12-14
 - Less lag: while a slider or a profile point is dragged, the preview pauses (dimmed) and only the numbers and the profile drawing follow; the vase is rebuilt once, on release. Keyboard changes still update straight away.
 

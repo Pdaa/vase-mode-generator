@@ -1,6 +1,6 @@
 {
   "name": "vase-mode-generator",
-  "version": "1.14.0",
+  "version": "1.15.0",
   "private": true,
   "type": "module",
   "description": "Design vases for 3D printing in vase mode and export a watertight STL, in the browser.",

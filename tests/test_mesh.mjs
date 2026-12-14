@@ -1,6 +1,6 @@
 // Checks that every exported solid is a clean, watertight, outward-facing mesh with the right size.
 // Runs every preset with every cross-section, then random designs. `node tests/test_mesh.mjs` (RANDOM=500 for more).
-import { profileAt, profileHeights, UNIFORM_T, innerGrid, MAX_SHIFT, PRESETS, BOWL_PRESETS, PATTERNS, MODES, radiusFn, SHAPES, DEFAULTS, buildSolid, toSTL, randomParams, mulberry32, analyze, buildGrid, resolution } from '../web/vase.js';
+import { HOLE_SHAPES, holeField, voronoiField, minStrut, wallOf, profileAt, profileHeights, UNIFORM_T, innerGrid, MAX_SHIFT, PRESETS, BOWL_PRESETS, PATTERNS, MODES, radiusFn, SHAPES, DEFAULTS, buildSolid, toSTL, randomParams, mulberry32, analyze, buildGrid, resolution } from '../web/vase.js';
 import { readFileSync } from 'node:fs';
 
 let fails = 0, count = 0;
@@ -141,10 +141,53 @@ for (const [name, v] of [['sharp', { vOrganic: 0 }], ['organic', { vOrganic: 1 }
     }
   }
 
+// Holes: every shape closed, with and without safe mode and offset rows, in a vase, a bowl and a narrow bottle
+for (const hShape of HOLE_SHAPES) for (const safe of [0, 1]) {
+  check(`holes ${hShape} safe${safe}`, { ...DEFAULTS, ridges: 0, holes: 1, hShape, safe, hOffset: safe });
+}
+check('holes bowl', { ...DEFAULTS, mode: 'bowl', height: 70, diameter: 180, profile: BOWL_PRESETS.open, holes: 1, hShape: 'hex', hCount: 24 });
+check('holes bottle neck', { ...DEFAULTS, profile: PRESETS.bottle, holes: 1, hShape: 'round', hSize: 1, hCount: 30 });
+
+// Printable cut walls: wall at least two lines, and between holes never less than minStrut — measured on the
+// field row by row: a strut's width is estimated from its horizontal and vertical run through each solid point
+function strutCheck(name, p) {
+  const r = resolution(p, true), g = buildGrid(p, r.N, r.L), ig = innerGrid(p, g), N = r.N;
+  const f = p.voronoi ? voronoiField(p, g, ig.j0) : holeField(p, g, ig.j0);
+  if (wallOf(p) < 2 * p.lineWidth - 1e-9) return fail(name, `wall ${wallOf(p)} mm`);
+  const rows = r.L - ig.j0 + 1, dz = p.height / r.L, need = minStrut(p) * 0.75;   // the run-based estimate reads low at strut corners;
+  const solid = (i, j) => f[j * N + ((i % N) + N) % N] > 0;
+  let worst = Infinity;
+  for (let j = 1; j < rows - 1; j++) {
+    let rr = 0; for (let i = 0; i < N; i++) { const q = ((j + ig.j0) * N + i) * 3; rr += Math.hypot(g.pos[q], g.pos[q + 1]); }
+    const du = 2 * Math.PI * (rr / N) / N;
+    for (let i = 0; i < N; i += 2) {
+      if (!solid(i, j)) continue;
+      const fv = (ii, jj) => f[jj * N + ((ii % N) + N) % N];
+      let a = 0; while (a < N && solid(i - a - 1, j)) a++;
+      let b = 0; while (b < N && solid(i + b + 1, j)) b++;
+      if (a + b + 1 >= N) continue;                      // the whole row is solid
+      let c = 0; while (j - c - 1 >= 0 && solid(i, j - c - 1)) c++;
+      let d = 0; while (j + d + 1 < rows && solid(i, j + d + 1)) d++;
+      if (j - c - 1 < 0 || j + d + 1 >= rows) continue;   // joined to the rim or floor
+      // exact edge positions (where the field crosses zero), so the grid spacing doesn't distort the width
+      const cut = (v0, v1) => v0 / (v0 - v1);
+      const left = (i - a - 1) + cut(fv(i - a - 1, j), fv(i - a, j)), right = (i + b) + cut(fv(i + b, j), fv(i + b + 1, j));
+      const low = (j - c - 1) + cut(fv(i, j - c - 1), fv(i, j - c)), high = (j + d) + cut(fv(i, j + d), fv(i, j + d + 1));
+      const h = (right - left) * du, v = (high - low) * dz, t = h * v / Math.hypot(h, v);
+      if (t < worst) worst = t;
+    }
+  }
+  if (worst < need) fail(name, `strut only ${worst.toFixed(2)} mm (need ${minStrut(p).toFixed(2)})`);
+}
+for (const hShape of HOLE_SHAPES) strutCheck(`strut holes ${hShape}`, { ...DEFAULTS, ridges: 0, holes: 1, hShape, hSize: 1, hCount: 24 });
+strutCheck('strut holes neck', { ...DEFAULTS, profile: PRESETS.bottle, ridges: 0, holes: 1, hShape: 'square', hSize: 1, hCount: 30 });
+strutCheck('strut holes wide line', { ...DEFAULTS, ridges: 0, holes: 1, hShape: 'round', hSize: 1, lineWidth: 1.0 });
+for (const vOrganic of [0, 1]) strutCheck(`strut voronoi organic ${vOrganic}`, { ...DEFAULTS, ridges: 0, voronoi: 1, vStrut: 1, vCells: 16, vOrganic });
+
 const rnd = mulberry32(12345);
 const n = +(process.env.RANDOM || 150);
 for (let i = 0; i < n; i++) {
-  const keep = { voronoi: i % 11 === 5 ? 1 : 0, wall: i % 7 === 3 ? [0.8, 1.6, 3, 5][i % 4] : 0, mode: i % 4 ? 'vase' : 'bowl', height: 40 + Math.round(rnd() * 260), diameter: 30 + Math.round(rnd() * 220), safe: i % 3 ? 1 : 0, overhang: 30 + Math.round(rnd() * 40), lineWidth: [0.4, 0.5, 0.6, 0.8, 1.0][i % 5], layerHeight: [0.12, 0.2, 0.28, 0.32][i % 4] };
+  const keep = { voronoi: i % 11 === 5 ? 1 : 0, holes: i % 13 === 6 ? 1 : 0, wall: i % 7 === 3 ? [0.8, 1.6, 3, 5][i % 4] : 0, mode: i % 4 ? 'vase' : 'bowl', height: 40 + Math.round(rnd() * 260), diameter: 30 + Math.round(rnd() * 220), safe: i % 3 ? 1 : 0, overhang: 30 + Math.round(rnd() * 40), lineWidth: [0.4, 0.5, 0.6, 0.8, 1.0][i % 5], layerHeight: [0.12, 0.2, 0.28, 0.32][i % 4] };
   check(`random#${i}`, randomParams(keep, rnd));
 }
 // extremes

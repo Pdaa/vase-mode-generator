@@ -55,10 +55,20 @@ export const DEFAULTS = {
   wall: 0,                    // 0: single wall (vase mode). 0.8-5 mm: hollow shell with this wall and a solid floor, printed normally
   // Voronoi: holes cut through a thick wall (never vase mode)
   voronoi: 0, vCells: 9, vStretch: 1.4, vStrut: 3, vOrganic: 0.6, vJitter: 0.85, vSeed: 1, vRim: 8,
+  // Holes: a grid of shaped holes cut through a thick wall (never at the same time as Voronoi)
+  holes: 0, hShape: 'round', hCount: 12, hStretch: 1.2, hSize: 0.65, hOffset: 1,
 };
 export const VORONOI_MIN_WALL = 1.6;
-/** The wall a design really has: Voronoi needs a thick wall, so a single wall becomes 1.6 mm there. */
-export function wallOf(p) { return p.wall > 0 ? p.wall : (p.voronoi ? VORONOI_MIN_WALL : 0); }
+export const HOLE_SHAPES = ['round', 'square', 'diamond', 'triangle', 'hex', 'slot', 'drop'];
+/** Voronoi or holes: the wall is cut through. */
+export function isCut(p) { return !!(p.voronoi || p.holes); }
+/** The wall a design really has. A cut wall must print as at least two lines side by side, and at least 1.6 mm. */
+export function wallOf(p) {
+  if (!isCut(p)) return p.wall > 0 ? p.wall : 0;
+  return Math.max(p.wall > 0 ? p.wall : VORONOI_MIN_WALL, 2 * p.lineWidth, VORONOI_MIN_WALL);
+}
+/** Thinnest material allowed between two holes: two line widths, at least 1.2 mm. */
+export function minStrut(p) { return Math.max(2 * p.lineWidth, 1.2); }
 export const MIN_INNER = 0.3;   // mm, the inner wall never comes closer to the axis than this
 /** Floor thickness of a hollow shell. */
 export function floorOf(p) { return Math.min(Math.max(wallOf(p), 1.2), p.height / 3); }
@@ -328,6 +338,7 @@ export function resolution(p, fine) {
   const perFeature = fine ? 28 : 14;
   const shell = wallOf(p) > 0;   // a shell has two walls: keep the STL size in check
   if (p.voronoi) around = Math.max(around, p.vCells * 8);
+  if (p.holes) around = Math.max(around, p.hCount * 10);
   const N = Math.min(fine ? (shell ? 640 : 1024) : 512, Math.max(fine ? 360 : 180, Math.ceil(around * perFeature / 4) * 4));
   // up: twist moves features sideways, bands add vertical waves
   const twistTurns = Math.abs(p.twist) / 360 * (p.twistMode === 'zigzag' ? 4 : 1) + Math.abs(p.ridgeTwist) / 360;
@@ -390,7 +401,7 @@ export function sideIndex(N, L) {
 export function buildSolid(p, fine = true) {
   const { N, L } = resolution(p, fine);
   const g = buildGrid(p, N, L);
-  if (p.voronoi) return buildVoronoi(p, g);
+  if (isCut(p)) return buildVoronoi(p, g);
   if (wallOf(p) > 0) return buildShell(p, g);
   const G = (L + 1) * N;
   const pos = new Float32Array((G + 2) * 3);
@@ -529,7 +540,7 @@ export function voronoiField(p, g, j0) {
     }
     seeds.push(row);
   }
-  const w = p.vStrut / 2, floorZ = j0 * p.height / L;
+  const w = Math.max(p.vStrut, minStrut(p)) / 2, floorZ = j0 * p.height / L;
   const k = Math.max(p.vOrganic, 0) * Math.min(cellA * Rref, cellH) * 0.07;
   const ds = [], cand = [];
   for (let j = j0; j <= L; j++) {
@@ -563,8 +574,8 @@ export function voronoiField(p, g, j0) {
         ds.push(e); if (e < emin) emin = e;
       }
       let e = emin;
-      // soft minimum: rounds the hole corners and webs the struts; + k·ln 2 keeps the middle of each edge in place
-      if (k > 1e-6) { let sum = 0; for (const d of ds) if (d < emin + 8 * k) sum += Math.exp(-(d - emin) / k); e = emin - k * Math.log(sum) + k * Math.LN2 * 0.5; }
+      // soft minimum: rounds the hole corners and webs the struts (never makes a strut thinner)
+      if (k > 1e-6) { let sum = 0; for (const d of ds) if (d < emin + 8 * k) sum += Math.exp(-(d - emin) / k); e = emin - k * Math.log(sum); }
       let v = w - e;
       if (Math.abs(v) < 1e-4) v = v < 0 ? -1e-4 : 1e-4;
       f[o + i] = v;
@@ -572,6 +583,72 @@ export function voronoiField(p, g, j0) {
   }
   if (p.safe) archTops(p, g, j0, f, w);
   return f;
+}
+
+/** Shaped holes on a grid: `hCount` around, `hStretch` × as tall, rows offset by half a cell if `hOffset`.
+ *  Each hole fills `hSize` of its cell, but never so much that less than minStrut(p) of wall stays between
+ *  holes: the width is checked at every height at the wall's own radius, so holes shrink in a narrow neck.
+ *  Field in mm: > 0 solid, < 0 hole. A band of `vRim` mm above the floor and below the top stays solid. */
+export function holeField(p, g, j0) {
+  const { pos, N, L } = g;
+  const n = Math.max(3, Math.round(p.hCount));
+  const rows = L - j0 + 1, f = new Float32Array(rows * N);
+  const avg = p.profile.reduce((a, b) => a + b, 0) / p.profile.length;
+  const cellA = TAU / n, cellH = TAU * p.diameter / 2 * avg / n * p.hStretch;
+  const gap = minStrut(p), floorZ = j0 * p.height / L, solid = gap / 2 + 2;
+  const zLo = floorZ + p.vRim, zHi = p.height - p.vRim;
+  const nRows = Math.max(1, Math.floor((zHi - zLo) / cellH));
+  const z0 = zLo + ((zHi - zLo) - nRows * cellH) / 2;            // whole cells only, centred between the rims
+  const hyMax = Math.max(0, (cellH - gap) / 2), size = Math.min(Math.max(p.hSize, 0.05), 1);
+  for (let j = j0; j <= L; j++) {
+    const z = j * p.height / L, o = (j - j0) * N;
+    const b = Math.floor((z - z0) / cellH);
+    if (z <= zLo || z >= zHi || b < 0 || b >= nRows) { for (let i = 0; i < N; i++) f[o + i] = solid; continue; }
+    let rAvg = 0;
+    for (let i = 0; i < N; i++) rAvg += Math.hypot(pos[(j * N + i) * 3], pos[(j * N + i) * 3 + 1]);
+    rAvg /= N;
+    const cellW = cellA * rAvg;
+    const hx = Math.max(0, Math.min(size * cellW, cellW - gap) / 2), hy = Math.min(size * cellH / 2, hyMax);
+    const yc = z - (z0 + (b + 0.5) * cellH), off = (p.hOffset && (b & 1)) ? 0.5 : 0;
+    for (let i = 0; i < N; i++) {
+      if (hx < 0.2 || hy < 0.2) { f[o + i] = solid; continue; }
+      const u = TAU * i / N / cellA - off, a = Math.floor(u);
+      const x = (u - a - 0.5) * cellW;
+      let v = holeSDF(p.hShape, x, yc, hx, hy);
+      if (Math.abs(v) < 1e-4) v = v < 0 ? -1e-4 : 1e-4;
+      f[o + i] = Math.min(v, solid);
+    }
+  }
+  if (p.safe) archTops(p, g, j0, f, gap / 2);
+  return f;
+}
+
+/** Signed distance (mm, roughly) to a hole of half-width hx and half-height hy centred at 0: < 0 inside. */
+export function holeSDF(shape, x, y, hx, hy) {
+  const ax = Math.abs(x), ay = Math.abs(y), m = Math.min(hx, hy);
+  switch (shape) {
+    case 'square': return Math.max(ax - hx, ay - hy);
+    case 'diamond': return (ax / hx + ay / hy - 1) * m / Math.SQRT2;
+    case 'triangle': {                                   // point up: its sloping sides print without support
+      const side = (ax / hx + (y + hy) / (2 * hy) - 1) * m * 0.8;
+      return Math.max(-hy - y, side);
+    }
+    case 'hex': return (Math.max(ax / hx, ax / hx * 0.5 + ay / hy * 0.75) - 1) * m;   // point up and down
+    case 'slot': {                                       // stadium: rounded at both ends
+      if (hy >= hx) return Math.hypot(ax, Math.max(ay - (hy - hx), 0)) - hx;
+      return Math.hypot(Math.max(ax - (hx - hy), 0), ay) - hy;
+    }
+    case 'drop': {                                       // round below, 45° point on top (the point meets the circle smoothly)
+      const r = Math.min(hx, 2 * hy / (1 + Math.SQRT2)), cy = -hy + r, apex = cy + r * Math.SQRT2;
+      const circle = Math.hypot(x, y - cy) - r;
+      const cone = Math.max((ax + y - apex) / Math.SQRT2, cy + r / Math.SQRT2 - y);
+      return Math.min(circle, cone);
+    }
+    default: {                                           // round (an ellipse when the cell is stretched)
+      const q = Math.hypot(x / hx, y / hy);
+      return (q - 1) * m;
+    }
+  }
 }
 
 // Safe mode: holes get pointed-arch tops. Each row's holes are intervals around the vase (with exact ends from
@@ -646,7 +723,7 @@ function archTops(p, g, j0, f, w) {
 export function buildVoronoi(p, g) {
   const { N, L } = g;
   const { inner, j0, rows } = innerGrid(p, g);
-  const f = voronoiField(p, g, j0);
+  const f = p.voronoi ? voronoiField(p, g, j0) : holeField(p, g, j0);
   const G = (L + 1) * N, I = rows * N;
   const P = [];                       // positions, grows with the hole-edge points
   for (let k = 0; k < G * 3; k++) P.push(g.pos[k]);
@@ -787,7 +864,7 @@ export function randomParams(keep, rnd = Math.random) {
   const profile = base.map(v => +Math.min(1, Math.max(0.25, v + between(-0.1, 0.1))).toFixed(3));
   let profileT = UNIFORM_T.slice();
   if (rnd() < 0.4) for (let i = 1; i < 5; i++) profileT[i] = +(UNIFORM_T[i] + between(-0.07, 0.07)).toFixed(3);
-  const p = { ...DEFAULTS, height: keep.height, diameter: keep.diameter, profile, profileT, mode, voronoi: keep.voronoi ?? 0, wall: keep.wall ?? 0, safe: keep.safe ?? 1, overhang: keep.overhang ?? 45, lineWidth: keep.lineWidth ?? 0.6, layerHeight: keep.layerHeight ?? 0.2 };
+  const p = { ...DEFAULTS, height: keep.height, diameter: keep.diameter, profile, profileT, mode, voronoi: keep.voronoi ?? 0, holes: keep.holes ?? 0, wall: keep.wall ?? 0, safe: keep.safe ?? 1, overhang: keep.overhang ?? 45, lineWidth: keep.lineWidth ?? 0.6, layerHeight: keep.layerHeight ?? 0.2 };
   p.shape = pick(['circle', 'circle', 'polygon', 'polygon', 'star', 'flower', 'oval']);
   p.sides = between(3, 10, 1); p.points = between(4, 10, 1); p.starDepth = +between(0.12, 0.4).toFixed(2);
   p.petals = between(3, 10, 1); p.petalDepth = +between(0.1, 0.35).toFixed(2);
@@ -811,6 +888,11 @@ export function randomParams(keep, rnd = Math.random) {
     p.patternStretch = +between(0.7, 1.5).toFixed(2);
     if (p.pattern === 'lowpoly') { p.patternDepth = +between(0, 3).toFixed(1); p.ridges = 0; p.bandAmp = 0; p.wobble = rnd() < 0.5 ? p.wobble : 0; }
     else { p.patternDepth = +(between(1, 4) * (rnd() < 0.3 ? -1 : 1)).toFixed(1); if (rnd() < 0.6) p.ridges = 0; }
+  }
+  if (p.holes) {
+    p.hShape = pick(HOLE_SHAPES); p.hCount = between(6, 24, 1); p.hStretch = +between(0.8, 2).toFixed(2);
+    p.hSize = +between(0.4, 0.85).toFixed(2); p.hOffset = rnd() < 0.6 ? 1 : 0;
+    p.ridges = 0; p.pattern = 'none'; p.bandAmp = 0;
   }
   if (p.voronoi) {
     p.vCells = between(5, 16, 1); p.vStretch = +between(0.9, 2).toFixed(2); p.vStrut = +between(2, 5).toFixed(1);
