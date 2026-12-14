@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.13.1 — 2026-12-14
+- The preview no longer has the scanline stripes; the rest of the page keeps them.
+
 ## v1.13.0 — 2026-12-13
 - Overhangs show in purple instead of white.
 
