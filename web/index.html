@@ -58,7 +58,8 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 /* stage */
 .stage{position:relative;background:#000;border:1px solid var(--line);height:max(420px,calc(100vh - 175px));width:100%;overflow:hidden}
 @media(max-width:860px){.stage{height:auto;aspect-ratio:4/3}}
-.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;transition:opacity .15s}
+.stage.paused canvas{opacity:.45}
 .legend{position:absolute;right:14px;top:10px;font-size:13px;color:var(--mute);pointer-events:none}
 .legend i{display:inline-block;width:10px;height:10px;background:#b040ff;box-shadow:0 0 6px rgba(176,64,255,.6);margin-right:6px;vertical-align:-1px}
 .bar{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:10px 0 6px}
@@ -77,7 +78,7 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 #infoWarn{color:var(--ink);font-weight:700}
 </style>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.min.js?v=1.13.1" } }
+{ "imports": { "three": "./vendor/three.module.min.js?v=1.14.0" } }
 </script>
 </head>
 <body>
@@ -175,10 +176,10 @@ input[type=range]{width:100%;accent-color:var(--acc)}
 
 <script type="module">
 import * as THREE from 'three';
-import { OrbitControls } from './vendor/OrbitControls.js?v=1.13.1';
-import { UNIFORM_T, MIN_T_GAP, profileHeights, PRESETS, MODES, PATTERNS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams, innerGrid, floorOf, wallOf, buildVoronoi, VORONOI_MIN_WALL } from './vase.js?v=1.13.1';
+import { OrbitControls } from './vendor/OrbitControls.js?v=1.14.0';
+import { UNIFORM_T, MIN_T_GAP, profileHeights, PRESETS, MODES, PATTERNS, SHAPES, RIDGE_STYLES, TWIST_MODES, DEFAULTS, MAX_SHIFT, maxLean, profileAt, shapeTable, buildGrid, sideIndex, buildSolid, toSTL, analyze, resolution, randomParams, innerGrid, floorOf, wallOf, buildVoronoi, VORONOI_MIN_WALL } from './vase.js?v=1.14.0';
 
-const APP_VERSION = '1.13.1';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
+const APP_VERSION = '1.14.0';   // also in package.json and the ?v= of the imports (checked by tests/test_mesh.mjs)
 const $ = id => document.getElementById(id);
 $('ver').textContent = 'v' + APP_VERSION;
 
@@ -295,13 +296,24 @@ function fmt(k, v, u) {
   return String(v);
 }
 for (const s of sliders) {
+  s.addEventListener('pointerdown', () => setHeld(true));
   s.addEventListener('input', () => {
     const k = s.dataset.k; P[k] = +s.value;
     if (k === 'wall' && P.wall > 0 && P.wall < 0.8) { P.wall = P.wall < 0.4 ? 0 : 0.8; s.value = P.wall; }   // single wall, or 0.8 mm and up
     s.nextElementSibling.textContent = fmt(k, P[k], s.dataset.u);
+    if (held) { heldFit ||= k === 'height' || k === 'diameter'; return; }   // dragging: rebuild when let go
     changed(k === 'height' || k === 'diameter');
   });
 }
+/* While a slider or a profile point is being dragged, the preview waits: only the numbers (and the profile
+   drawing) follow the drag; the vase is rebuilt once, on release. */
+let held = false, heldFit = false;
+function setHeld(on) {
+  held = on;
+  $('stage').classList.toggle('paused', on);
+  if (!on) { const f = heldFit; heldFit = false; changed(f); }
+}
+for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => { if (held) setHeld(false); });
 $('showOver').addEventListener('change', () => changed());
 
 function syncUI() {
@@ -371,7 +383,7 @@ function nearest(x, y) {
   P.profile.forEach((v, i) => { const [px, py] = profXY(i, v); const d = Math.hypot(px - x, (py - y) * 1.2); if (d < bd) { bd = d; best = i; } });
   return bd < 60 ? best : -1;
 }
-pc.addEventListener('pointerdown', e => { const [x, y] = pointerPos(e); drag = nearest(x, y); if (drag >= 0) { pc.setPointerCapture(e.pointerId); move(e); } });
+pc.addEventListener('pointerdown', e => { const [x, y] = pointerPos(e); drag = nearest(x, y); if (drag >= 0) { pc.setPointerCapture(e.pointerId); setHeld(true); move(e); } });
 function move(e) {
   if (drag < 0) return;
   const [x, y] = pointerPos(e);
@@ -382,7 +394,7 @@ function move(e) {
     const t = (pc.height - PAD - y) / (pc.height - 2 * PAD);
     T[drag] = +Math.min(T[drag + 1] - MIN_T_GAP, Math.max(T[drag - 1] + MIN_T_GAP, t)).toFixed(3);
   }
-  changed();
+  if (held) drawProfile(); else changed();
 }
 pc.addEventListener('pointermove', move);
 pc.addEventListener('pointerup', () => { drag = -1; drawProfile(); });
@@ -509,10 +521,11 @@ $('spin').onclick = () => { spinning = !spinning; $('spin').setAttribute('aria-p
 let lastT = performance.now();
 function loop(t) {
   const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
+  requestAnimationFrame(loop);
+  if (held) return;                                   // paused while a slider is dragged
   if (spinning && !matchMedia('(prefers-reduced-motion: reduce)').matches) turn.rotation.z += dt * 0.5;
   controls.update();
   renderer.render(scene, camera);
-  requestAnimationFrame(loop);
 }
 
 /* ---------- stats ---------- */

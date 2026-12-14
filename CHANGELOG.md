@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.14.0 — 2026-12-14
+- Less lag: while a slider or a profile point is dragged, the preview pauses (dimmed) and only the numbers and the profile drawing follow; the vase is rebuilt once, on release. Keyboard changes still update straight away.
+
 ## v1.13.1 — 2026-12-14
 - The preview no longer has the scanline stripes; the rest of the page keeps them.
 
